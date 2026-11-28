@@ -8,6 +8,8 @@ Réécriture sur le socle de « Scan Immich » (page unique servie par nginx, en
 numériser à l'iPhone les tirages papier d'albums familiaux et les envoyer dans Immich, datés, tagués, rangés.
 Dossier complet (besoin, technique, parcours, design, données, plan, écarts, avis du conseil) : `docs/dossier.md`.
 
+## État (28/11/2026) — 0.11.1 : purge en échec journalisée (`log` dans `main.py`) ; python-multipart 0.0.32. Jamais essayé sur la vraie installation.
+
 ## État (28/11/2026) — 0.11.0 : redressement, filtre et vignette au NAS (`app/rendu.py`, `app/rendeur.py`) ; l'iPhone détecte, prend et envoie l'original avec les coins ; revue qui attend la préparation ; recadrage par les coins seuls ; une connexion SQLite par fil. Jamais essayé sur la vraie installation : rafale sur l'iPhone, temps de rendu sur le Synology (Celeron), aspect du filtre sur de vraies photos.
 
 ## État (28/11/2026) — 0.10.2 : un seul worker (`calcul.js`), détection à 4/s en pause pendant la préparation, une prise préparée à la fois, scan qui reste ouvert si l'iPhone coupe la caméra (« Reprendre »), journal de l'iPhone dans Réglages. **Décision de Julien (28/11/2026, sans conseil) : redressement, filtre et vignette passent au NAS en 0.11.0** ; l'iPhone ne fera plus que détecter, prendre et envoyer l'original avec les coins. À surveiller : `tests/test_api.py::test_noms_pour_millesime` a échoué une fois (sqlite3.InterfaceError, accès concurrent à la connexion partagée), existait avant ; repasse ensuite. Jamais essayé sur la vraie installation.

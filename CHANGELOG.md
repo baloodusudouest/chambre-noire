@@ -1,5 +1,10 @@
 # Journal des versions
 
+## 0.11.1 — 28 novembre 2026 (purge journalisée, python-multipart)
+- Purge de la zone d'attente en échec : une ligne de journal (revue du 28/11/2026) ; le tour reste suivi dans la santé des tâches.
+- `python-multipart==0.0.32` (au lieu de 0.0.20), comme carnet.
+- 81 tests verts. **Jamais essayé sur la vraie installation.**
+
 ## 0.11.0 — 28 novembre 2026 (redressement et filtre au NAS)
 
 - **Décision de Julien (28/11/2026)** : après trois pannes de suite sur l'iPhone (gel, prise perdue, caméra coupée), le redressement, le filtre de restauration et la vignette se font **au NAS**. Remplace sur ce point le choix du conseil du 15/11/2026 (rendu dans l'iPhone).

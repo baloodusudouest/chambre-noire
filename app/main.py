@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 from contextlib import asynccontextmanager
 from dataclasses import asdict
@@ -39,6 +40,8 @@ from .envoi import Envoyeur, ErreurEnvoi, ImmichEcriture, noms
 from .rendeur import TACHE_RENDU, Rendeur
 from .rendu import ErreurRendu, rendre
 from .immich import ApprentissageImmich, Immich
+
+log = logging.getLogger("chambre-noire")
 
 ETAT: dict = {}
 PUBLIQUES = ("/api/connexion", "/api/session")
@@ -111,8 +114,8 @@ async def boucle_purge() -> None:
         try:
             async with maison.TACHES.tour_async(TACHE_PURGE):     # 0.8.0 : un tour suivi (réussite ou erreur)
                 await asyncio.to_thread(purger)
-        except Exception:  # noqa: BLE001 — une purge ratée n'arrête pas l'appli ; nouvel essai au tour suivant
-            pass
+        except Exception as ex:  # noqa: BLE001 — une purge ratée n'arrête pas l'appli ; nouvel essai au tour suivant
+            log.warning("Purge de la zone d'attente en échec (%s : %s)", type(ex).__name__, str(ex)[:160])
         await asyncio.sleep(PURGE_TOUTES)
 
 
