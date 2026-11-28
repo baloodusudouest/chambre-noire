@@ -1,5 +1,16 @@
 # Journal des versions
 
+## 0.10.2 — 28 novembre 2026 (l'iPhone fige puis sort du scan après quelques photos)
+
+- **Panne de la 0.10.1 sur l'iPhone** (Julien, 28/11/2026) : après quelques photos l'écran fige, puis le scan se ferme (retour aux trois modes). Cause la plus probable : l'iPhone coupe la caméra (chaleur, mémoire) ; la reprise ratait et fermait le scan. La 0.10.x demandait trop : deux workers avec chacun leur OpenCV (plus un troisième dans la page en repli), détection 6 fois par seconde sans pause, 48 Mo de pixels gardés par prise.
+- **Un seul worker** (`lib/scan/calcul.js`) pour la détection et la préparation : un seul OpenCV. Pixels **transférés** au worker (plus de copie gardée) ; en cas d'échec il les rend et la prise est refaite dans la page.
+- **Moins d'effort** : détection 4 fois par seconde (`REGLAGES.intervalle` 250 ms), en pause pendant qu'une prise se prépare (« Préparation de la photo… »), une prise en préparation à la fois (`maxEnPreparation` 1).
+- **Caméra coupée par l'iPhone** : une coupure brève (piste « muette » rétablie en moins de 1,5 s) est ignorée ; une vraie coupure relance la caméra, et si la relance rate, le scan **reste ouvert** avec « Reprendre » (plus de retour aux trois modes ; les prises en préparation continuent).
+- **Journal de l'iPhone** (`lib/journal.js`, Réglages › Journal de l'iPhone, Copier / Vider) : ouvertures et définition de la caméra, coupures (muette, rétablie, terminée), mode du calcul (worker ou page), durée de préparation de chaque prise, prises perdues, erreurs de page, et rechargement de la page en plein scan. Gardé sur l'appareil (300 lignes), aucune image ni nom.
+- Réglages › Journal : les recadrages s'affichaient « Réglage repris de la stack : undefined » ; affichés « Photo recadrée à la revue ».
+- Tests : `test_fluidite.py` + 1 (caméra coupée et relance ratée : scan ouvert, « Reprendre », journal). 91 tests.
+- **Jamais essayé sur la vraie installation (iPhone).**
+
 ## 0.10.1 — 28 novembre 2026 (prise perdue et écran noir dès la première photo sur l'iPhone)
 
 - **Panne de la 0.10.0 sur l'iPhone** (Julien, 28/11/2026) : dès la première prise en rafale, « Prise perdue : The object is in an invalid state. Refais-la. », compteur à 0 et image de la caméra noire. Cause : l'image figée par `createImageBitmap(vidéo)` puis transférée au worker arrive inutilisable dans Safari d'iOS (et figer la vidéo ainsi peut couper son affichage).

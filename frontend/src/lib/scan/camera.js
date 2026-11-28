@@ -11,6 +11,7 @@ import { release } from './rendu.js'
 import { chargerOpenCV } from './opencv.js'
 import { preparer, prechauffer, capturer } from './preparation.js'
 import { ajouter, nouvelId } from '../fileEnvoi.js'
+import { noter } from '../journal.js'
 
 export const REGLAGES = {
   minPx: 1800,        // grand côté minimal d'un tirage seul dans l'image (pixels de la caméra) : prise bloquée en dessous
@@ -23,7 +24,9 @@ export const REGLAGES = {
   delaiAutorisation: 20000,   // ms : réponse de la caméra (iOS peut d'abord demander l'autorisation)
   delaiReglage: 3000,         // ms : chaque ajustement de définition (abandonné au-delà, on garde la définition reçue)
   delaiImage: 8000,           // ms : première image visible
-  maxEnPreparation: 2,        // prises en préparation au plus (mémoire de l'iPhone) : la suivante attend
+  maxEnPreparation: 1,        // 0.10.2 : une prise en préparation à la fois (mémoire et chaleur de l'iPhone) ; la suivante attend
+  intervalle: 250,            // ms entre deux détections (4 par seconde ; 0.10.2, au lieu de 6 : l'iPhone chauffait)
+  delaiMuette: 1500,          // ms : une caméra « muette » plus longtemps que ça est considérée comme coupée
 }
 
 /** Ouverture dépassée par une autre, ou caméra fermée pendant l'ouverture : rien à signaler. */
@@ -109,6 +112,7 @@ export class Camera {
     try {
       await this.ouvrirUneFois(gen, true)
     } catch (e) {
+      if (!(e instanceof Depasse)) noter('caméra', `ouverture : ${e.name || ''} ${e.message || ''}`.trim())
       if (e instanceof Depasse || e.name === 'NotAllowedError' || e.name === 'NotFoundError' || e.name === 'NotReadableError') throw e
       if (gen !== this.gen) throw new Depasse()
       // second essai, plus simple : caméra rendue, pas d'ajustement de définition
@@ -150,8 +154,16 @@ export class Camera {
       }
     }
     // iOS coupe la piste (appel, autre appli, contrôle) : relance automatique
-    piste.onended = () => this.interrompue(gen)
-    piste.onmute = () => this.interrompue(gen)
+    // 0.10.2 : une coupure brève (« muette » puis rétablie) n'est pas une interruption ; tout est noté au journal
+    piste.onended = () => { noter('caméra', 'piste terminée par l’iPhone'); this.interrompue(gen) }
+    piste.onmute = () => {
+      noter('caméra', 'image coupée par l’iPhone (muette)')
+      clearTimeout(this.minuterieMuette)
+      this.minuterieMuette = setTimeout(() => { if (piste.muted) this.interrompue(gen) }, REGLAGES.delaiMuette)
+    }
+    piste.onunmute = () => { noter('caméra', 'image rétablie'); clearTimeout(this.minuterieMuette) }
+    const reglage = piste.getSettings?.() || {}
+    noter('caméra', `ouverte ${reglage.width || '?'}×${reglage.height || '?'}${ajuster ? '' : ' (second essai, sans ajustement)'}`)
 
     this.etape?.('Démarrage de l’image…')
     const v = this.video
@@ -181,7 +193,8 @@ export class Camera {
   }
 
   arreterFlux() {
-    if (this.flux) this.flux.getTracks().forEach((t) => { t.onended = null; t.onmute = null; t.stop() })
+    clearTimeout(this.minuterieMuette)
+    if (this.flux) this.flux.getTracks().forEach((t) => { t.onended = null; t.onmute = null; t.onunmute = null; t.stop() })
     this.flux = null
     if (this.video) this.video.srcObject = null
   }
@@ -220,7 +233,15 @@ export class Camera {
     if (!ailleurs && !this.cv && !this.chargementCv) {
       this.chargementCv = chargerOpenCV().then((cv) => { this.cv = cv }).catch(() => {}).finally(() => { this.chargementCv = null })
     }
-    if (this.occupe || this.enDetection || (!ailleurs && !this.cv) || v.readyState < 2 || t - this.dernierT < 160) return
+    // 0.10.2 : pas de détection pendant qu'une prise se prépare (même worker, et l'iPhone respire)
+    if (this.occupe || this.enDetection || this.enPreparation || (!ailleurs && !this.cv) || v.readyState < 2 || t - this.dernierT < REGLAGES.intervalle) {
+      if (this.enPreparation && !this.annoncePreparation) {
+        this.annoncePreparation = true
+        this.signaler({ quads: [], bon: false, petits: [], statut: 'Préparation de la photo…', px: 0, tropPetit: false })
+      }
+      return
+    }
+    this.annoncePreparation = false
     this.dernierT = t
     const vw = v.videoWidth, vh = v.videoHeight
     if (!vw || !vh) return
@@ -295,6 +316,7 @@ export class Camera {
                         filtre: REGLAGES.filtre, intensite: REGLAGES.intensite }, rendus[i], source)
       }
     }).catch((e) => {
+      noter('prise', `perdue : ${e?.message || e}`)
       this.prises -= ordres.length
       try { this.surErreur?.('Prise perdue : ' + (e?.message || e) + ' Refais-la.') } catch { /* rien */ }
     }).finally(() => { this.enPreparation--; this.tiragesEnPreparation -= ordres.length })

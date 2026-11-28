@@ -8,6 +8,7 @@
   import X from '@lucide/svelte/icons/x'
   import { Camera, Depasse, REGLAGES } from '$lib/scan/camera.js'
   import { abonner } from '$lib/fileEnvoi.js'
+  import { noter, debutSeance, finSeance } from '$lib/journal.js'
 
   const MODES = [
     { id: 'rafale', nom: 'Rafale', icone: Images, texte: 'Plusieurs tirages d’affilée, une section à dater.' },
@@ -26,6 +27,7 @@
   let prisesSession = $state(0)
   let enPreparation = $state(0)      // 0.10.0 : tirages figés, encore en préparation en arrière-plan
   let effacerErreur = 0              // 0.10.1 : un message de prise s'efface (le statut de la caméra redevient visible)
+  let coupee = $state(false)         // 0.10.2 : caméra coupée par l'iPhone, reprise ratée : bouton « Reprendre »
   let fini = $state(false)           // « Terminer » touché : on attend la fin des préparations
   let file = $state({ surIphone: 0 })
   const fin = abonner((e) => (file = e))
@@ -57,14 +59,15 @@
   }
 
   async function ouvrir(m) {
-    mode = m; erreur = ''; prisesSession = 0; enPreparation = 0; fini = false; ouverte = true
+    mode = m; erreur = ''; prisesSession = 0; enPreparation = 0; fini = false; coupee = false; ouverte = true
+    noter('scan', `ouvert (${m})`); debutSeance(m)
     vue = { quads: [], bon: false, petits: [], statut: 'Préparation de la caméra…', px: 0, tropPetit: false }
     await tick()                       // 0.9.4 : la balise <video> existe avant de créer la caméra
     if (!ouverte || !video) return
     camera = new Camera(video, dessiner)
     camera.mode = m
     camera.surPrise = declencherFlash
-    camera.surErreur = (texte) => { erreur = texte; clearTimeout(effacerErreur); effacerErreur = setTimeout(() => { if (erreur === texte) erreur = '' }, 8000) }
+    camera.surErreur = (texte) => { noter('écran', texte); erreur = texte; clearTimeout(effacerErreur); effacerErreur = setTimeout(() => { if (erreur === texte) erreur = '' }, 8000) }
     camera.etape = (texte) => { if (!vue.quads.length) vue = { ...vue, statut: texte } }
     camera.surInterruption = () => relancer('Caméra coupée par l’iPhone : reprise…')
     const avant = camera.prises
@@ -73,22 +76,32 @@
     await demarrer()
   }
 
-  /** Ouvre (ou rouvre) la caméra ; une ouverture remplacée par une autre ne signale rien. */
-  async function demarrer() {
+  /**
+   * Ouvre (ou rouvre) la caméra ; une ouverture remplacée par une autre ne signale rien.
+   * 0.10.2 : une reprise ratée (caméra coupée par l'iPhone en cours de séance) ne ferme plus le scan : l'écran
+   * reste ouvert avec « Reprendre », et les prises en préparation continuent.
+   */
+  async function demarrer(reprise = false) {
     const c = camera
     if (!c) return
+    coupee = false
     try { await c.ouvrir() }
     catch (e) {
       if (e instanceof Depasse || c !== camera) return
+      if (reprise) {
+        coupee = true
+        vue = { quads: [], bon: false, petits: [], statut: 'Caméra coupée par l’iPhone (chaleur ou mémoire ?).', px: 0, tropPetit: false }
+        return
+      }
       erreur = 'Caméra inaccessible : ' + (e.message || e.name) + ' Ferme et rouvre « Scanner » ; si ça recommence, ouvre Chambre noire dans Safari.'
       fermer()
     }
   }
 
   function relancer(texte) {
-    if (!camera || !ouverte) return
+    if (!camera || !ouverte || fini) return
     vue = { quads: [], bon: false, petits: [], statut: texte, px: 0, tropPetit: false }
-    demarrer()
+    demarrer(true)
   }
 
   // Flash blanc au moment de la prise (automatique ou déclencheur) : apparition immédiate, fondu en 0,35 s
@@ -100,7 +113,8 @@
   }
 
   function fermer() {
-    if (camera) { clearInterval(camera._compter); camera.fermer() }
+    if (camera) { clearInterval(camera._compter); camera.fermer(); noter('scan', `fermé (${prisesSession} prise${prisesSession > 1 ? 's' : ''})`) }
+    finSeance()
     camera = null; ouverte = false
   }
 
@@ -205,6 +219,9 @@
 
     <div class="absolute inset-x-0 bottom-0 flex flex-col items-center gap-4 bg-gradient-to-t from-black/80 to-transparent px-4 pt-10 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-white">
       <p class="rounded-full bg-black/60 px-4 py-2 text-sm" role="status">{erreur || vue.statut}</p>
+      {#if coupee}
+        <button type="button" onclick={() => relancer('Reprise de la caméra…')} class="rounded-full bg-primary px-5 py-2 text-sm font-medium text-primary-foreground">Reprendre</button>
+      {/if}
       <div class="grid w-full max-w-sm grid-cols-3 items-center">
         <button type="button" onclick={changerMode} class="justify-self-start rounded-full bg-black/50 px-3 py-2 text-sm">
           {MODES.find((m) => m.id === mode).nom}

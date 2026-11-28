@@ -5,6 +5,7 @@
   import { api } from '$lib/api.js'
   import { Button } from '$lib/components/ui/button/index.js'
   import { noms } from '$lib/noms.js'
+  import { lire as lireJournalIphone, vider as viderJournalIphone } from '$lib/journal.js'
   let { session, deconnecter, relire } = $props()
   let libelle = $state(session.libelle || '')
   let albumNd = $state(session.album_non_datees || '')
@@ -90,8 +91,20 @@
   const jour = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR', { dateStyle: 'long' })
   const ligneJournal = (e) => e.action === 'restauration'
     ? `Réglages restaurés (sauvegarde du ${jour(e.details.le)})`
-    : `Réglage repris de la stack : ${NOMS_REGLAGES[e.details.cle] || e.details.cle}`
-  onMount(() => { lire(); lireDates(); lirePurge() })
+    : e.action === 'recadrage'
+      ? 'Photo recadrée à la revue'
+      : `Réglage repris de la stack : ${NOMS_REGLAGES[e.details.cle] || e.details.cle}`
+  // ---- 0.10.2 : journal de l'iPhone (caméra, préparation des prises), gardé sur l'appareil
+  let journalIphone = $state([])
+  let messageIphone = $state('')
+  function lireIphone() { journalIphone = lireJournalIphone() }
+  async function copierIphone() {
+    const texte = `Chambre noire ${session.version || ''} — ${navigator.userAgent}\n` + journalIphone.join('\n')
+    try { await navigator.clipboard.writeText(texte); messageIphone = 'Copié : colle-le dans la conversation.' }
+    catch { messageIphone = 'Copie impossible : fais une capture d’écran.' }
+  }
+  function viderIphone() { viderJournalIphone(); lireIphone(); messageIphone = 'Journal vidé.' }
+  onMount(() => { lire(); lireDates(); lirePurge(); lireIphone() })
 </script>
 
 <header class="mb-5">
@@ -134,6 +147,23 @@
     <p class="mt-3 text-xs text-muted-foreground">Annuler ne touche que les photos de cet envoi : retirées de l’album et du tag, puis mises à la corbeille d’Immich (récupérables 30 jours).</p>
   {/if}
   {#if message}<p class="mt-3 text-sm" role="status">{message}</p>{/if}
+</section>
+
+<section class="mt-4 rounded-2xl border bg-card p-5" aria-label="Journal de l’iPhone">
+  <h2 class="text-lg font-semibold">Journal de l’iPhone</h2>
+  <p class="mt-1 text-sm text-muted-foreground">Ce que la caméra a fait sur cet appareil (ouvertures, coupures, préparation des prises, erreurs). Aucune image.</p>
+  {#if journalIphone.length}
+    <ol class="mt-3 max-h-72 overflow-y-auto rounded-lg border bg-background p-3 font-mono text-xs leading-relaxed break-words" aria-label="Lignes du journal de l’iPhone">
+      {#each journalIphone as l}<li>{l}</li>{/each}
+    </ol>
+    <div class="mt-3 flex flex-wrap gap-2">
+      <Button variant="outline" size="sm" onclick={copierIphone}>Copier</Button>
+      <Button variant="outline" size="sm" onclick={viderIphone}>Vider</Button>
+    </div>
+  {:else}
+    <p class="mt-3 text-sm text-muted-foreground">Vide pour l’instant.</p>
+  {/if}
+  {#if messageIphone}<p class="mt-2 text-sm" role="status">{messageIphone}</p>{/if}
 </section>
 
 <section class="mt-4 rounded-2xl border bg-card p-5" aria-label="Noms dans Immich">

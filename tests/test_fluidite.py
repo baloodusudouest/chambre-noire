@@ -136,3 +136,29 @@ def test_sans_imagebitmap_de_la_video(adresse):
         b.close()
     assert not erreurs, erreurs
     assert mode == "worker"
+
+
+def test_camera_coupee_le_scan_reste_ouvert_et_journal(adresse):
+    # 0.10.2 : l'iPhone coupe la caméra et la reprise rate : le scan reste ouvert avec « Reprendre » ; tout est au journal
+    with pw.sync_playwright() as p:
+        b, page, erreurs = _page(p, adresse)
+        page.click("text=Rafale")
+        page.wait_for_function("document.querySelector('[aria-live=polite]')?.textContent.includes('1 sur le NAS')", timeout=90000)
+        page.evaluate("""() => { window.__gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+            navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('Caméra occupée', 'AbortError'));
+            document.querySelector('video').srcObject.getVideoTracks()[0].dispatchEvent(new Event('ended')) }""")
+        page.wait_for_selector("button:has-text('Reprendre')", timeout=30000)
+        ouverte = page.locator("[role=dialog][aria-label=Caméra]").count()
+        page.evaluate("() => { navigator.mediaDevices.getUserMedia = window.__gum }")
+        page.click("button:has-text('Reprendre')")
+        page.wait_for_function("(() => { const s = document.querySelector('[role=status]')?.textContent || ''; return s.includes('change de tirage') || s.includes('Tirage') || s.includes('Cherche') })()", timeout=30000)
+        page.click("text=Terminer")
+        page.wait_for_selector("h1:has-text('À traiter')")
+        page.goto(page.url.split('#')[0] + "#/reglages")
+        page.wait_for_selector("text=Journal de l’iPhone")
+        journal = page.text_content("[aria-label='Lignes du journal de l’iPhone']")
+        b.close()
+    assert not erreurs, erreurs
+    assert ouverte == 1
+    for attendu in ("worker prêt", "préparée en", "piste terminée", "scan · ouvert", "scan · fermé"):
+        assert attendu in journal, (attendu, journal[:600])

@@ -1,5 +1,5 @@
-// Calculs hors de l'écran (0.10.0). Deux exemplaires de ce worker tournent : l'un détecte les tirages à chaque
-// image de la caméra (detecteur.js), l'autre prépare les prises (preparation.js) : redressement, filtre, JPEG.
+// Calculs hors de l'écran (0.10.0). 0.10.2 : un seul exemplaire (calcul.js) détecte les tirages à chaque image
+// de la caméra (detecteur.js) et prépare les prises (preparation.js) : redressement, filtre, JPEG.
 // Avant, tout se faisait dans la page : l'image saccadait pendant la détection et se figeait 1 à 3 s à chaque prise.
 // Même code que la page (detection.js, rendu.js) : ce que l'on voit est ce qui part.
 //
@@ -7,7 +7,8 @@
 //   {type: 'essai'}                                         → {type: 'pret', ok, raison?}
 //   {type: 'detecter', id, image: ImageData, mode, f}       → {type: 'quads', id, quads} | {type: 'echec', id, message}
 //   {type: 'preparer', id, image: ImageData, quads, reglages, avecSource}   (0.10.1 : pixels, plus d'ImageBitmap)
-//                                                           → {type: 'fait', id, source?, rendus: [Blob]} | {type: 'echec', id, message}
+//                                                           → {type: 'fait', id, source?, rendus: [Blob]} | {type: 'echec', id, message, image}
+//   (0.10.2 : en cas d'échec, les pixels reçus sont rendus avec la réponse, pour refaire la prise dans la page)
 // Les travaux passent l'un après l'autre (une seule image pleine définition en mémoire à la fois).
 import { newCanvas, release, toBlob, warp, applyFilter } from './rendu.js'
 import { trouverQuads } from './trouver.js'
@@ -105,6 +106,9 @@ self.onmessage = (e) => {
   if (m.type === 'preparer') {
     file = file.then(() => preparer(m))
       .then((r) => self.postMessage({ type: 'fait', id: m.id, ...r }))
-      .catch((err) => self.postMessage({ type: 'echec', id: m.id, message: err?.message || String(err) }))
+      .catch((err) => {
+        const rendre = m.image && m.image.data && m.image.data.buffer.byteLength ? [m.image.data.buffer] : []
+        self.postMessage({ type: 'echec', id: m.id, message: err?.message || String(err), image: rendre.length ? m.image : null }, rendre)
+      })
   }
 }
