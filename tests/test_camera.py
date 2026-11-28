@@ -54,15 +54,18 @@ def test_rafale_prise_automatique(adresse):
         page.click("text=Rafale")
         _attendre(page, lambda n: n > depart)
         page.wait_for_function("window.__fileEnvoi.etat.surIphone === 0", timeout=30000)
+        page.wait_for_function("!document.querySelector('[role=status]').textContent.includes('Préparation')", timeout=10000)
         statut = page.text_content("[role=status]")
         flashs = page.evaluate("window.__flashs")
         page.click("text=Terminer")
         page.wait_for_selector("h1:has-text('À traiter')")
         page.wait_for_selector("text=Rafale du")
-        # l'image reçue est le tirage redressé, en pleine définition
+        # l'image reçue est le tirage redressé, en pleine définition (0.11.0 : rendu fait par le NAS, on l'attend)
         taille = page.evaluate("""async () => {
             const s = (await (await fetch('/api/sections')).json()).sections[0];
-            const p = (await (await fetch('/api/sections/' + s.id + '/prises')).json()).prises[0];
+            let p; for (let i = 0; i < 100; i++) {
+              p = (await (await fetch('/api/sections/' + s.id + '/prises')).json()).prises[0];
+              if (p.rendu_pret) break; await new Promise(r => setTimeout(r, 200)) }
             const img = new Image(); img.src = '/api/prises/' + p.id + '/rendu.jpg'; await img.decode();
             return [img.naturalWidth, img.naturalHeight, p.taille_source > 0];
         }""")
@@ -78,6 +81,7 @@ def test_rafale_prise_automatique(adresse):
                                "[...document.querySelectorAll(\"ul[aria-label='Photos'] img\")].every(i => i.complete && i.naturalWidth > 0)",
                                timeout=15000)
         assert all("/vignette.jpg" in u for u in page.locator("ul[aria-label='Photos'] img").evaluate_all("els => els.map(e => e.src)"))
+        page.wait_for_function("!document.body.textContent.includes('encore en préparation')", timeout=30000)
         page.click("text=Dater et envoyer")
         page.wait_for_selector("text=Rien à traiter", timeout=30000)
         page.goto(adresse + "/?essai#/reglages")

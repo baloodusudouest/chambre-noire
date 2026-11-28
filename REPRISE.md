@@ -8,6 +8,8 @@ Réécriture sur le socle de « Scan Immich » (page unique servie par nginx, en
 numériser à l'iPhone les tirages papier d'albums familiaux et les envoyer dans Immich, datés, tagués, rangés.
 Dossier complet (besoin, technique, parcours, design, données, plan, écarts, avis du conseil) : `docs/dossier.md`.
 
+## État (28/11/2026) — 0.11.0 : redressement, filtre et vignette au NAS (`app/rendu.py`, `app/rendeur.py`) ; l'iPhone détecte, prend et envoie l'original avec les coins ; revue qui attend la préparation ; recadrage par les coins seuls ; une connexion SQLite par fil. Jamais essayé sur la vraie installation : rafale sur l'iPhone, temps de rendu sur le Synology (Celeron), aspect du filtre sur de vraies photos.
+
 ## État (28/11/2026) — 0.10.2 : un seul worker (`calcul.js`), détection à 4/s en pause pendant la préparation, une prise préparée à la fois, scan qui reste ouvert si l'iPhone coupe la caméra (« Reprendre »), journal de l'iPhone dans Réglages. **Décision de Julien (28/11/2026, sans conseil) : redressement, filtre et vignette passent au NAS en 0.11.0** ; l'iPhone ne fera plus que détecter, prendre et envoyer l'original avec les coins. À surveiller : `tests/test_api.py::test_noms_pour_millesime` a échoué une fois (sqlite3.InterfaceError, accès concurrent à la connexion partagée), existait avant ; repasse ensuite. Jamais essayé sur la vraie installation.
 
 ## État (28/11/2026) — 0.10.1 : la 0.10.0 perdait la première prise sur l'iPhone (« The object is in an invalid state », écran noir) : plus d'ImageBitmap de la vidéo ; prise figée par une toile, pixels copiés au worker, prise refaite dans la page si le worker échoue. Jamais essayé sur la vraie installation : une rafale sur l'iPhone ; si le message revient, il dit maintenant l'étape en cause.
@@ -89,7 +91,7 @@ Dossier complet (besoin, technique, parcours, design, données, plan, écarts, a
 6. Bascule : rafales de Scan Immich envoyées, remplacement direct de l'adresse HTTPS (choix de Julien).
 
 ## Décisions
-- Rendu final dans l'iPhone (même code que l'aperçu) ; le NAS écrit les métadonnées, envoie, range.
+- ~~Rendu final dans l'iPhone (même code que l'aperçu)~~ → 0.11.0 (décision de Julien du 28/11/2026) : redressement, filtre et vignette au NAS depuis l'original et les coins ; le NAS écrit aussi les métadonnées, envoie, range.
 - Provenance : seulement le nom de l'album dans la description.
 - Les noms d'album et de tag se règlent dans l'appli (0.7.0 : plus dans la stack ; aucun nom réel dans ce dépôt public). Les photos
   non datées gardent l'album et le tag que lit Millésime.

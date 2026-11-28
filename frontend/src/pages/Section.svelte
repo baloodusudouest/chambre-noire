@@ -24,6 +24,14 @@
   let aRecadrer = $state(null)       // 0.10.0 : prise ouverte dans l'éditeur de recadrage
 
   const nbPrises = $derived(prises.length)
+  // 0.11.0 : le NAS prépare chaque photo (redressement, filtre) ; tant qu'il en reste, on relit toutes les 2 s
+  const enPreparation = $derived(prises.filter((p) => !p.rendu_pret).length)
+  let relecture = 0
+  $effect(() => {
+    clearTimeout(relecture)
+    if (enPreparation) relecture = setTimeout(lire, 2000)
+    return () => clearTimeout(relecture)
+  })
   const anneeOk = $derived(nonDatee || (Number(annee) >= 1850 && Number(annee) <= new Date().getFullYear()))
   const apercu = $derived(anneeOk ? noms(session.libelle, Number(annee), Number(mois), nonDatee, session.album_non_datees) : null)
   const enCours = $derived(section.statut === 'envoi')
@@ -76,10 +84,14 @@
     <ul class="mt-3 grid grid-cols-3 gap-2 md:grid-cols-6" aria-label="Photos">
       {#each prises as p (p.id)}
         <li class="relative overflow-hidden rounded-lg bg-black/40">
-          {#if (essais[p.id] ?? 0) < 4}
+          {#if !p.rendu_pret}
+            <div class="flex aspect-square w-full flex-col items-center justify-center gap-1 p-2 text-center text-xs text-muted-foreground" role="status">
+              {#if p.erreur}<span class="text-destructive">Rendu impossible</span>{:else}<span class="size-5 animate-spin rounded-full border-2 border-primary border-t-transparent" aria-hidden="true"></span>Préparation sur le NAS…{/if}
+            </div>
+          {:else if (essais[p.id] ?? 0) < 4}
             <button type="button" class="block w-full" disabled={!p.taille_source} onclick={() => (aRecadrer = p)}
                     aria-label={p.taille_source ? 'Recadrer' : 'Photo à envoyer (sans image d’origine : pas de recadrage)'}>
-              <img src={`/api/prises/${p.id}/vignette.jpg?v=${p.version_rendu ?? 0}${essais[p.id] ? `&essai=${essais[p.id]}` : ''}`} alt="" loading="lazy" decoding="async"
+              <img src={`/api/prises/${p.id}/vignette.jpg?v=${p.version_rendu ?? 0}-${p.taille_rendu}${essais[p.id] ? `&essai=${essais[p.id]}` : ''}`} alt="" loading="lazy" decoding="async"
                    onerror={() => rateE(p.id)}
                    class="aspect-square w-full object-contain transition-transform duration-200" style="transform: rotate({p.rotation * 90}deg)" />
               {#if p.taille_source}<span class="absolute top-1 right-1 rounded-full bg-black/60 p-1 text-white" aria-hidden="true"><Crop class="size-3.5" /></span>{/if}
@@ -115,7 +127,8 @@
       {:else if !session.libelle}
         <p class="text-sm text-destructive">Libellé des albums et des tags absent : à régler dans <a href="#/reglages" class="underline">Réglages › Noms dans Immich</a>.</p>
       {/if}
-      <div><Button onclick={envoyer} disabled={!anneeOk || attente || !session.libelle || session.lecture_seule}>{attente ? 'Envoi…' : 'Dater et envoyer'}</Button></div>
+      {#if enPreparation}<p class="text-sm text-muted-foreground" role="status">{enPreparation} photo{enPreparation > 1 ? 's' : ''} encore en préparation sur le NAS…</p>{/if}
+      <div><Button onclick={envoyer} disabled={!anneeOk || attente || !session.libelle || session.lecture_seule || enPreparation > 0}>{attente ? 'Envoi…' : 'Dater et envoyer'}</Button></div>
     </fieldset>
   {/if}
   {#if message}<p class="mt-3 text-sm text-destructive" role="alert">{message}</p>{/if}

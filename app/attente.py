@@ -64,8 +64,10 @@ class Attente:
         self.dossier = dossier
         (dossier / "attente").mkdir(parents=True, exist_ok=True)
         self._verrou = threading.Lock()
-        self._db = sqlite3.connect(dossier / "chambre-noire.db", check_same_thread=False)
-        self._db.row_factory = sqlite3.Row
+        # 0.11.0 : une connexion par fil (requêtes, envoi, file de rendu). Une connexion partagée entre fils levait
+        # parfois sqlite3.InterfaceError sous charge ; la base est en WAL, les écritures restent sous self._verrou.
+        self._chemin_db = dossier / "chambre-noire.db"
+        self._local = threading.local()
         self._db.executescript("""
             PRAGMA journal_mode=WAL;
             CREATE TABLE IF NOT EXISTS section (
@@ -96,6 +98,16 @@ class Attente:
                 self._db.execute(f"ALTER TABLE {table} ADD COLUMN {colonne} {defn}")
         self._db.commit()
 
+    @property
+    def _db(self) -> sqlite3.Connection:
+        c = getattr(self._local, "connexion", None)
+        if c is None:
+            c = sqlite3.connect(self._chemin_db, check_same_thread=False, timeout=15)
+            c.row_factory = sqlite3.Row
+            c.execute("PRAGMA busy_timeout=15000")
+            self._local.connexion = c
+        return c
+
     # ------------------------------------------------------------------ réception
     def reprendre_envois_interrompus(self) -> int:
         """0.7.1 : une section restée « envoi » vient d'un redémarrage pendant l'envoi : elle redevient
@@ -121,20 +133,29 @@ class Attente:
             if not contenu.startswith(JPEG):
                 raise ErreurPrise(f"Le fichier {nom} n'est pas un JPEG.")
             verifier_pixels(nom, contenu)
+        # 0.11.0 : l'iPhone n'envoie plus que l'original et ses coins ; le NAS fait le rendu (file de rendu).
+        # Une prise d'une version antérieure arrive encore avec son rendu : il est gardé tel quel.
         if not rendu:
-            raise ErreurPrise("Image rendue absente.")
+            if not source:
+                raise ErreurPrise("Image d'origine absente.")
+            c = meta.get("coins")
+            if not (isinstance(c, list) and len(c) == 4):
+                raise ErreurPrise("Coins du tirage absents : le NAS ne peut pas faire le rendu.")
+        rendu = rendu or b""
         with self._verrou:
+            recue = len(rendu) or len(source or b"")      # 0.11.0 : sans rendu, c'est l'original qui fait foi
             deja = self._db.execute("SELECT taille_rendu, taille_recue FROM prise WHERE id=?", (pid,)).fetchone()
             if deja:
                 # 0.10.0 : un rendu recadré change de taille ; un renvoi de l'iPhone se compare à la taille reçue
-                if (deja["taille_recue"] or deja["taille_rendu"]) != len(rendu):
+                if (deja["taille_recue"] or deja["taille_rendu"]) != recue:
                     raise ErreurPrise("Cet identifiant de prise est déjà pris par une autre image.")
                 return {"ok": True, "id": pid, "deja": True}
             if espace_libre(self.dossier) - len(rendu) - len(source or b"") < ESPACE_MIN:
                 raise ErreurEspace("Disque du NAS presque plein (moins de 1 Go libre) : la prise attend sur l'iPhone.")
             dossier = self.dossier / "attente" / sid
             dossier.mkdir(parents=True, exist_ok=True)
-            self._ecrire(dossier / f"{pid}-rendu.jpg", rendu)
+            if rendu:
+                self._ecrire(dossier / f"{pid}-rendu.jpg", rendu)
             if source:
                 self._ecrire(dossier / f"{pid}-source.jpg", source)
             maintenant = datetime.now().astimezone().isoformat(timespec="seconds")
@@ -145,22 +166,72 @@ class Attente:
                 (pid, sid, int(meta.get("ordre", 0)), str(meta.get("prise_le") or maintenant), maintenant,
                  json.dumps(meta.get("coins")) if meta.get("coins") is not None else None,
                  int(meta.get("rotation", 0)) % 4, meta.get("filtre"), meta.get("intensite"),
-                 len(rendu), len(source or b""), len(rendu)))
+                 len(rendu), len(source or b""), recue))
             self._db.commit()
-        return {"ok": True, "id": pid, "deja": False}
+        return {"ok": True, "id": pid, "deja": False, "a_rendre": not rendu}
+
+    # ------------------------------------------------------------------ rendu au NAS (0.11.0)
+    def a_rendre(self) -> list[str]:
+        """Prises en attente sans rendu (envoyées par l'iPhone avec l'original et les coins), plus anciennes d'abord."""
+        return [l["id"] for l in self._db.execute(
+            "SELECT id FROM prise WHERE statut='attente' AND taille_rendu=0 AND taille_source>0 ORDER BY recue_le, ordre")]
+
+    def pour_rendu(self, pid: str) -> dict | None:
+        """Ce qu'il faut pour rendre une prise : chemin de l'original, coins, filtre, intensité, version du rendu."""
+        l = self._db.execute("SELECT section_id, statut, coins, filtre, intensite, version_rendu FROM prise WHERE id=?",
+                             (pid,)).fetchone()
+        if not l or l["statut"] != "attente":
+            return None
+        source = self.dossier / "attente" / l["section_id"] / f"{pid}-source.jpg"
+        if not source.is_file():
+            return None
+        try:
+            coins = json.loads(l["coins"]) if l["coins"] else None
+        except ValueError:
+            coins = None
+        return {"source": source, "coins": coins, "filtre": l["filtre"], "intensite": l["intensite"],
+                "version_rendu": l["version_rendu"]}
+
+    def poser_rendu(self, pid: str, rendu: bytes, version: int | None = None) -> bool:
+        """Écrit le rendu fait par le NAS. Ignoré si la prise a été envoyée, retirée ou recadrée entre-temps
+        (version différente de celle lue avant le rendu)."""
+        with self._verrou:
+            l = self._db.execute("SELECT section_id, statut, version_rendu FROM prise WHERE id=?", (pid,)).fetchone()
+            if not l or l["statut"] != "attente" or (version is not None and l["version_rendu"] != version):
+                return False
+            dossier = self.dossier / "attente" / l["section_id"]
+            self._ecrire(dossier / f"{pid}-rendu.jpg", rendu)
+            (dossier / f"{pid}-vignette.jpg").unlink(missing_ok=True)
+            self._db.execute("UPDATE prise SET taille_rendu=?, erreur=NULL WHERE id=?", (len(rendu), pid))
+            self._db.commit()
+        return True
+
+    def rendu_rate(self, pid: str, message: str) -> None:
+        with self._verrou:
+            self._db.execute("UPDATE prise SET erreur=? WHERE id=? AND statut='attente'", (message[:300], pid))
+            self._db.commit()
+
+    def en_preparation(self, sid: str) -> int:
+        """Prises d'une section dont le NAS n'a pas encore fait le rendu."""
+        return self._db.execute("SELECT COUNT(*) FROM prise WHERE section_id=? AND statut='attente' AND taille_rendu=0",
+                                (sid,)).fetchone()[0]
 
     # ------------------------------------------------------------------ recadrage (0.10.0)
+    @staticmethod
+    def valider_coins(coins) -> None:
+        if (not isinstance(coins, list) or len(coins) != 4 or
+                not all(isinstance(c, (list, tuple)) and len(c) == 2 and
+                        all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and 0 <= v <= 100_000 for v in c)
+                        for c in coins)):
+            raise ErreurPrise("Coins illisibles : quatre points [x, y] attendus.")
+
     def recadrer(self, pid: str, coins, rendu: bytes) -> dict | None:
         """Remplace le rendu d'une prise pas encore envoyée par celui refait dans l'iPhone à partir de la source
         et de quatre coins déplacés à la main. La source ne change pas ; la vignette est refaite. Rend
         {id, version_rendu} ou None (prise introuvable, déjà envoyée, ou sans source)."""
         if not ID.match(pid):
             return None
-        if (not isinstance(coins, list) or len(coins) != 4 or
-                not all(isinstance(c, (list, tuple)) and len(c) == 2 and
-                        all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and 0 <= v <= 100_000 for v in c)
-                        for c in coins)):
-            raise ErreurPrise("Coins illisibles : quatre points [x, y] attendus.")
+        self.valider_coins(coins)
         if not rendu or len(rendu) > TAILLE_MAX:
             raise ErreurPrise("Image rendue absente ou trop lourde.")
         if not rendu.startswith(JPEG):
@@ -198,7 +269,8 @@ class Attente:
         lignes = self._db.execute("""
             SELECT s.id, s.mode, s.creee_le, s.statut, s.album, s.tag, s.progression, s.erreur, s.etapes,
                    SUM(p.statut = 'attente') AS prises, SUM(p.statut = 'envoyee') AS envoyees,
-                   SUM(p.erreur IS NOT NULL AND p.statut = 'attente') AS en_erreur, MAX(p.recue_le) AS derniere
+                   SUM(p.erreur IS NOT NULL AND p.statut = 'attente') AS en_erreur, MAX(p.recue_le) AS derniere,
+                   SUM(p.statut = 'attente' AND p.taille_rendu = 0) AS a_rendre
             FROM section s JOIN prise p ON p.section_id = s.id
             GROUP BY s.id HAVING prises > 0 OR s.statut IN ('envoi', 'incomplete')
             ORDER BY s.creee_le DESC""").fetchall()
@@ -278,11 +350,13 @@ class Attente:
 
     def prises(self, section: str) -> list[dict]:
         lignes = self._db.execute(
-            "SELECT id, ordre, prise_le, rotation, filtre, intensite, coins, taille_rendu, taille_source, version_rendu, erreur"
+            "SELECT id, ordre, prise_le, rotation, filtre, intensite, coins, taille_rendu, taille_source, version_rendu, erreur,"
+            " taille_rendu > 0 AS rendu_pret"
             " FROM prise WHERE section_id=? AND statut='attente' ORDER BY ordre, prise_le", (section,)).fetchall()
         prises = []
         for l in lignes:
             d = dict(l)
+            d["rendu_pret"] = bool(d["rendu_pret"])
             try:
                 d["coins"] = json.loads(d["coins"]) if d["coins"] else None
             except ValueError:

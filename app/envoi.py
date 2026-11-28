@@ -139,6 +139,8 @@ class Envoyeur:
             raise ErreurEnvoi("Section introuvable.")
         if s["statut"] == "envoi":
             raise ErreurEnvoi("Envoi déjà en cours.")
+        if self.attente.en_preparation(sid):          # 0.11.0 : le NAS n'a pas fini de préparer toutes les photos
+            raise ErreurEnvoi("Photos encore en préparation sur le NAS : attends quelques secondes.")
         if s["statut"] == "incomplete":           # relance : on garde la date déjà choisie
             annee, mois, non_datee = s["annee"], s["mois"] or 0, bool(s["non_datee"])
         elif not non_datee and not (1850 <= int(annee) <= datetime.now().year and 0 <= int(mois) <= 12):

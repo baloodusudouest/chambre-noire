@@ -36,6 +36,8 @@ from .attente import TAILLE_MAX, Attente, ErreurEspace, ErreurPrise
 from .auth import COMMUN, DUREE, Sessions, en_https
 from .config import APPLI, Config, charger
 from .envoi import Envoyeur, ErreurEnvoi, ImmichEcriture, noms
+from .rendeur import TACHE_RENDU, Rendeur
+from .rendu import ErreurRendu, rendre
 from .immich import ApprentissageImmich, Immich
 
 ETAT: dict = {}
@@ -84,6 +86,9 @@ async def cycle(app: FastAPI):
     ETAT["attente"].reprendre_envois_interrompus()          # 0.7.1 : section figée « envoi » après un redémarrage
     maison.TACHES.declarer(TACHE_PURGE, PURGE_TOUTES)
     maison.TACHES.declarer(TACHE_ENVOI, type="demande")
+    maison.TACHES.declarer(TACHE_RENDU, type="demande")      # 0.11.0 : rendu des prises sur le NAS
+    ETAT["rendeur"] = Rendeur(ETAT["attente"])
+    ETAT["rendeur"].demarrer()
     taches = [asyncio.create_task(boucle_purge()),
               # 0.8.0 : copie cohérente de la base chaque nuit (heure de Paris), dans /data/copies
               asyncio.create_task(maison.planifier_copie(APPLI, [cfg.data / "chambre-noire.db"], cfg.data / "copies",
@@ -91,6 +96,7 @@ async def cycle(app: FastAPI):
     try:
         yield
     finally:
+        ETAT["rendeur"].arreter()
         for tache in taches:
             tache.cancel()
 
@@ -177,9 +183,10 @@ async def _lecture_seule(_: Request, exc: LectureSeule):
 def sante(request: Request):
     # Pour la tuile de l'Anneau : des nombres, jamais de nom. Prises en attente et photos envoyées
     # arrivent avec la zone d'attente (étape 2) et l'envoi (étape 4).
-    # 0.8.0 : + version_socle, taches, copie_base (messages d'erreur seulement avec le jeton commun ou une session).
+    # 0.11.0 : + a_rendre. 0.8.0 : + version_socle, taches, copie_base (messages d'erreur seulement avec le jeton commun ou une session).
     return {"ok": True, "appli": APPLI, "version": __version__,
             "en_attente": ETAT["attente"].en_attente(), "envoyees": ETAT["attente"].envoyees(),
+            "a_rendre": len(ETAT["attente"].a_rendre()),          # 0.11.0 : photos que le NAS doit encore préparer
             **maison.sante(request, jeton_commun=maison.jetons(),
                            session_ok=ETAT["sessions"].connecte(request.cookies))}
 
@@ -400,14 +407,19 @@ maison.monter_services(app, SERVICES, lambda r: "sessions" in ETAT and ETAT["ses
 # ================================================================ zone d'attente (étape 2)
 
 @app.post("/api/prises", status_code=201)
-async def recevoir_prise(meta: str = Form(...), rendu: UploadFile = File(...), source: UploadFile | None = File(None)):
+async def recevoir_prise(meta: str = Form(...), rendu: UploadFile | None = File(None), source: UploadFile | None = File(None)):
     """Reçoit une prise de l'iPhone. Réponse 201 = prise en sécurité sur le NAS (l'iPhone peut l'effacer
-    de sa file). Un renvoi du même identifiant répond aussi 201, avec « deja »."""
+    de sa file). Un renvoi du même identifiant répond aussi 201, avec « deja ».
+    0.11.0 : l'iPhone n'envoie plus que l'original (source) et les coins ; le NAS fait le rendu (file de rendu).
+    Une prise d'une version antérieure arrive encore avec son rendu, gardé tel quel."""
     try:
         donnees = json.loads(meta)
-        corps_rendu = await _lire_plafonne(rendu, "rendu")
+        corps_rendu = await _lire_plafonne(rendu, "rendu") if rendu else None
         corps_source = await _lire_plafonne(source, "source") if source else None
-        return await asyncio.to_thread(ETAT["attente"].recevoir, donnees, corps_rendu, corps_source)
+        r = await asyncio.to_thread(ETAT["attente"].recevoir, donnees, corps_rendu, corps_source)
+        if r.pop("a_rendre", False):
+            ETAT["rendeur"].signaler()
+        return r
     except ErreurEspace as e:                # 507 : l'iPhone garde la prise et réessaie plus tard
         raise HTTPException(507, str(e))
     except (ErreurPrise, json.JSONDecodeError, TypeError, ValueError) as e:
@@ -444,12 +456,23 @@ def image_de_prise(pid: str, quoi: str):
 
 
 @app.post("/api/prises/{pid}/recadrage")
-async def recadrer_prise(pid: str, coins: str = Form(...), rendu: UploadFile = File(...)):
-    """0.10.0 : nouveau rendu d'une prise, refait dans l'iPhone depuis la source avec quatre coins placés à la
-    main (revue). N'écrit rien dans Immich ; la source reste celle reçue."""
+async def recadrer_prise(pid: str, coins: str = Form(...), rendu: UploadFile | None = File(None)):
+    """0.10.0 : nouveau rendu d'une prise depuis l'original et quatre coins placés à la main (revue).
+    0.11.0 : le NAS refait le rendu lui-même (même recette que la file de rendu) ; un rendu envoyé par une
+    interface 0.10.x est encore accepté. N'écrit rien dans Immich ; l'original reste celui reçu."""
     try:
-        corps = await _lire_plafonne(rendu, "rendu")
-        r = await asyncio.to_thread(ETAT["attente"].recadrer, pid, json.loads(coins), corps)
+        points = json.loads(coins)
+        if rendu is not None:
+            corps = await _lire_plafonne(rendu, "rendu")
+        else:
+            info = ETAT["attente"].pour_rendu(pid)
+            if not info:
+                raise HTTPException(404, "Prise introuvable, déjà envoyée ou sans image d'origine.")
+            ETAT["attente"].valider_coins(points)
+            corps = await asyncio.to_thread(rendre, info["source"].read_bytes(), points, info["filtre"], info["intensite"])
+        r = await asyncio.to_thread(ETAT["attente"].recadrer, pid, points, corps)
+    except ErreurRendu as e:
+        raise HTTPException(422, str(e))
     except (ErreurPrise, json.JSONDecodeError, TypeError, ValueError) as e:
         raise HTTPException(422, str(e) or "Recadrage illisible.")
     if not r:

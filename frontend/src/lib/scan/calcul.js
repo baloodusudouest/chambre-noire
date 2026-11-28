@@ -1,6 +1,5 @@
-// Un seul worker de calcul pour la caméra (0.10.2) : détection des tirages et préparation des prises
-// (calcul.worker.js), un seul OpenCV en mémoire. La 0.10.0 en lançait deux, plus un troisième dans la page
-// en cas de repli : trop pour l'iPhone, qui finissait par couper la caméra.
+// Un seul worker de calcul pour la caméra (0.10.2) : détection des tirages (calcul.worker.js), un seul OpenCV
+// en mémoire. 0.11.0 : la préparation des prises est partie au NAS ; le worker ne fait plus que détecter.
 import { noter } from '../journal.js'
 
 let travailleur = null

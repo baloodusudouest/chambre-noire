@@ -1,15 +1,11 @@
 // Prise de vue en direct : caméra arrière, détection à ~6 images/s, prise automatique quand le tirage est
 // stable et assez défini. Logique reprise de Scan Immich v3.9 (camLoop, pageCamStep, captureLive, capturePage).
-// Chaque prise est rendue dans l'iPhone (redressement + filtre), puis confiée à la file d'envoi :
-// elle n'est effacée de l'iPhone qu'une fois reçue par le NAS.
-// 0.10.0 : la prise ne fige plus l'écran : l'image est figée en un instant (ImageBitmap) puis préparée en
-// arrière-plan (preparation.js, worker) pendant que la détection continue. 0.10.1 : image figée par une toile
-// (createImageBitmap de la vidéo rendait l'image inutilisable sur l'iPhone).
+// 0.11.0 : l'iPhone ne fait plus le rendu. Chaque prise est l'image d'origine en JPEG, confiée à la file d'envoi
+// avec les coins du tirage ; le NAS redresse, filtre et fait la vignette (décision de Julien du 28/11/2026).
+// La prise n'est effacée de l'iPhone qu'une fois reçue par le NAS. La détection reste ici (petite image, worker).
 import { trouverQuads } from './trouver.js'
 import { demarrerDetecteur, detecteurActif, detecter as detecterAilleurs } from './detecteur.js'
-import { release } from './rendu.js'
 import { chargerOpenCV } from './opencv.js'
-import { preparer, prechauffer, capturer } from './preparation.js'
 import { ajouter, nouvelId } from '../fileEnvoi.js'
 import { noter } from '../journal.js'
 
@@ -18,8 +14,8 @@ export const REGLAGES = {
   minPxPage: 1200,    // idem, par tirage, en mode Page
   stableMs: 900,      // immobilité demandée avant la prise automatique
   tailleMax: 4000,    // grand côté de l'image rendue
-  qualite: 0.92,      // JPEG
-  filtre: 'restore',  // restauration douce des couleurs passées
+  qualite: 0.92,      // JPEG de l'original
+  filtre: 'restore',  // restauration douce des couleurs passées (appliquée par le NAS)
   intensite: 70,
   delaiAutorisation: 20000,   // ms : réponse de la caméra (iOS peut d'abord demander l'autorisation)
   delaiReglage: 3000,         // ms : chaque ajustement de définition (abandonné au-delà, on garde la définition reçue)
@@ -105,7 +101,6 @@ export class Camera {
    * sans ajustement de définition. `etape(texte)` : appelé à chaque étape (affichée à l'écran).
    */
   async ouvrir() {
-    prechauffer()          // le worker charge son OpenCV pendant l'ouverture
     const gen = ++this.gen
     this.marche = false
     this.arreterFlux()
@@ -203,7 +198,7 @@ export class Camera {
     this.gen++            // toute ouverture en cours s'arrête d'elle-même
     this.marche = false
     this.arreterFlux()
-    release(this.petite); this.petite = null
+    if (this.petite) { this.petite.width = 0; this.petite.height = 0 } this.petite = null
   }
 
   changerMode(mode) {
@@ -292,16 +287,21 @@ export class Camera {
   }
 
   /**
-   * Prise (automatique, ou déclencheur). Renvoie le nombre de tirages pris. L'image est figée tout de suite ;
-   * redressement, filtre et JPEG se font en arrière-plan, puis la prise part dans la file d'envoi.
+   * Prise (automatique, ou déclencheur). Renvoie le nombre de tirages pris. L'image est figée par une toile,
+   * compressée en JPEG (une fois, même pour une page de 4 tirages), puis confiée à la file d'envoi avec les coins
+   * de chaque tirage. Le NAS fait le reste.
    */
   async prendre(quads = this.quads) {
     if (this.occupe || !quads.length) return 0
     if (this.enPreparation >= REGLAGES.maxEnPreparation) return 0
     this.occupe = true
-    let image
-    try { image = capturer(this.video) }
-    catch { this.occupe = false; return 0 }
+    const v = this.video
+    let toile
+    try {
+      toile = document.createElement('canvas')
+      toile.width = v.videoWidth; toile.height = v.videoHeight
+      toile.getContext('2d').drawImage(v, 0, 0, toile.width, toile.height)
+    } catch { this.occupe = false; return 0 }
     try { this.surPrise?.(quads.length) } catch { /* l'affichage ne doit jamais bloquer la prise */ }
     this.arme = false; this.derniere = quads; this.stableDepuis = 0; this.manque = 0
     if (this.mode !== 'rafale' || !this.section) this.section = nouvelId()   // 1 photo et Page : une section par prise
@@ -310,16 +310,21 @@ export class Camera {
     const ordres = quads.map(() => ++this.prises)
     this.enPreparation++; this.tiragesEnPreparation += ordres.length
     this.occupe = false
-    const travail = preparer(image, quads, REGLAGES, true).then(async ({ source, rendus }) => {
-      for (let i = 0; i < rendus.length; i++) {
-        await ajouter({ section, mode, ordre: ordres[i], coins: coins[i], rotation: 0,
-                        filtre: REGLAGES.filtre, intensite: REGLAGES.intensite }, rendus[i], source)
-      }
-    }).catch((e) => {
-      noter('prise', `perdue : ${e?.message || e}`)
-      this.prises -= ordres.length
-      try { this.surErreur?.('Prise perdue : ' + (e?.message || e) + ' Refais-la.') } catch { /* rien */ }
-    }).finally(() => { this.enPreparation--; this.tiragesEnPreparation -= ordres.length })
+    const t0 = performance.now()
+    const travail = new Promise((ok, ko) => toile.toBlob((b) => (b ? ok(b) : ko(new Error('JPEG impossible'))), 'image/jpeg', REGLAGES.qualite))
+      .then(async (source) => {
+        toile.width = 0; toile.height = 0
+        noter('prise', `original ${v.videoWidth}×${v.videoHeight} compressé en ${Math.round(performance.now() - t0)} ms (${Math.round(source.size / 1024)} Ko)`)
+        for (let i = 0; i < ordres.length; i++) {
+          await ajouter({ section, mode, ordre: ordres[i], coins: coins[i], rotation: 0,
+                          filtre: REGLAGES.filtre, intensite: REGLAGES.intensite }, null, source)
+        }
+      }).catch((e) => {
+        toile.width = 0; toile.height = 0
+        noter('prise', `perdue : ${e?.message || e}`)
+        this.prises -= ordres.length
+        try { this.surErreur?.('Prise perdue : ' + (e?.message || e) + ' Refais-la.') } catch { /* rien */ }
+      }).finally(() => { this.enPreparation--; this.tiragesEnPreparation -= ordres.length })
     this.travaux = this.travaux.then(() => travail)
     return quads.length
   }

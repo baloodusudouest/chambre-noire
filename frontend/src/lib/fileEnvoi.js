@@ -90,7 +90,8 @@ export function nouvelId() {
   return btoa(String.fromCharCode(...o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
-/** Garde une prise sur l'iPhone puis lance l'envoi. meta : {section, mode, ordre, coins, rotation, filtre…} */
+/** Garde une prise sur l'iPhone puis lance l'envoi. meta : {section, mode, ordre, coins, rotation, filtre…} ;
+ *  0.11.0 : rendu = null (le NAS le fait), source = l'original en JPEG. */
 export async function ajouter(meta, rendu, source = null) {
   const id = meta.id || nouvelId()
   const fiche = { id, meta: { ...meta, id, prise_le: meta.prise_le || new Date().toISOString() }, ajoutee: Date.now() }
@@ -115,7 +116,7 @@ export async function pousser() {
     for (const fiche of liste) {
       etat.envoi = true; prevenir()
       const img = await images(fiche.id)          // une seule prise en mémoire à la fois
-      if (!img) {                                 // images perdues (stockage vidé par iOS) : fiche refusée, montrée
+      if (!img || (!img.rendu && !img.source)) {  // images perdues (stockage vidé par iOS) : fiche refusée, montrée
         await transaction('readwrite', (m) => m.fiches.put({ ...fiche, refusee: 'Images effacées de l’iPhone.' }))
         await recompter()
         continue
@@ -123,7 +124,8 @@ export async function pousser() {
       const prise = { ...fiche, rendu: img.rendu, source: img.source }
       const corps = new FormData()
       corps.append('meta', JSON.stringify(prise.meta))
-      corps.append('rendu', prise.rendu, `${prise.id}-rendu.jpg`)
+      // 0.11.0 : plus de rendu fait dans l'iPhone (le NAS le fait) ; une prise d'avant la mise à jour en a encore un
+      if (prise.rendu) corps.append('rendu', prise.rendu, `${prise.id}-rendu.jpg`)
       if (prise.source) corps.append('source', prise.source, `${prise.id}-source.jpg`)
       let r
       try {

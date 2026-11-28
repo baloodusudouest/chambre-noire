@@ -1,14 +1,12 @@
 <script>
   // Recadrage d'une prise à la revue (0.10.0) : l'image d'origine (source) en plein écran, les quatre coins du
   // tirage à déplacer au doigt ou à la souris, une loupe au-dessus du doigt pour viser le coin au pixel près.
-  // « Valider » refait le rendu dans l'iPhone (même redressement et même filtre qu'à la prise, preparation.js),
-  // puis l'envoie au NAS, qui remplace le rendu et refait la vignette. Rien n'est écrit dans Immich.
+  // « Valider » envoie les coins au NAS (0.11.0), qui refait le rendu depuis l'original (même redressement, même
+  // filtre qu'à la prise), le remplace et refait la vignette. Rien n'est écrit dans Immich.
   import { onMount, onDestroy } from 'svelte'
   import X from '@lucide/svelte/icons/x'
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw'
   import { Button } from '$lib/components/ui/button/index.js'
-  import { REGLAGES } from '$lib/scan/camera.js'
-  import { preparer } from '$lib/scan/preparation.js'
   import { orderPts } from '$lib/scan/detection.js'
 
   let { prise, onfini, onannuler } = $props()
@@ -134,11 +132,8 @@
     etat = 'calcul'; message = ''
     try {
       const q = orderPts(coins.map((p) => ({ ...p })))
-      const reglages = { ...REGLAGES, filtre: prise.filtre || REGLAGES.filtre, intensite: prise.intensite ?? REGLAGES.intensite }
-      const { rendus } = await preparer(await createImageBitmap(source), [q], reglages, false)
       const corps = new FormData()
       corps.append('coins', JSON.stringify(q.map((p) => [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10])))
-      corps.append('rendu', rendus[0], `${prise.id}-rendu.jpg`)
       const r = await fetch(`/api/prises/${prise.id}/recadrage`, { method: 'POST', body: corps, credentials: 'same-origin' })
       let donnees = null
       try { donnees = await r.json() } catch { /* sans contenu */ }

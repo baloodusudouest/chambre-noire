@@ -1,5 +1,5 @@
-"""0.10.0 : fluidité. La prise est préparée en arrière-plan (worker), la file d'envoi ne relit plus les images
-pour compter, et une file de la version 1 (images dans la fiche) est reprise sans perte.
+"""Fluidité. 0.10.0 : détection dans un worker, la file d'envoi ne relit plus les images pour compter, une file de
+la version 1 est reprise sans perte. 0.11.0 : l'iPhone n'envoie que l'original et les coins, le NAS fait le rendu.
 Caméra simulée (.y4m) : passé si Playwright ou les fichiers manquent."""
 from __future__ import annotations
 
@@ -43,19 +43,19 @@ def _une_prise(page):
     page.click("text=Rafale")
     page.wait_for_function("document.querySelector('[aria-live=polite]')?.textContent.includes('1 sur le NAS')", timeout=90000)
     page.wait_for_timeout(1000)
-    return page.evaluate("window.__longues.reduce((a, b) => a + b, 0)"), page.evaluate("window.__preparation.mode + '/' + window.__detection.mode")
+    return page.evaluate("window.__longues.reduce((a, b) => a + b, 0)"), page.evaluate("window.__detection.mode")
 
 
-def test_detection_et_preparation_hors_de_l_ecran(adresse):
+def test_detection_hors_de_l_ecran(adresse):
     with pw.sync_playwright() as p:
         b, page, erreurs = _page(p, adresse)
         longue_worker, mode_w = _une_prise(page)
         b.close()
-        b, page, erreurs2 = _page(p, adresse, "&preparation=page&detection=page")
+        b, page, erreurs2 = _page(p, adresse, "&detection=page")
         longue_page, mode_p = _une_prise(page)
         b.close()
     assert not erreurs and not erreurs2, erreurs + erreurs2
-    assert mode_w == "worker/worker" and mode_p == "page/page", (mode_w, mode_p)
+    assert mode_w == "worker" and mode_p == "page", (mode_w, mode_p)
     # temps d'écran figé de la détection à la prise reçue : quasi nul avec les workers, au moins 4 fois moins que dans la page
     assert longue_worker * 4 < longue_page and longue_worker < 300, (longue_worker, longue_page)
 
@@ -107,20 +107,25 @@ def test_reprise_d_une_file_version_1(adresse):
     assert recue
 
 
-def test_worker_en_panne_prise_refaite_dans_la_page(adresse):
-    # 0.10.1 : le worker échoue sur la prise (comme sur l'iPhone) : elle est refaite dans la page, rien de perdu
+def test_l_iphone_envoie_l_original_et_le_nas_fait_le_rendu(adresse):
+    # 0.11.0 : la prise part sans rendu (original + coins) ; la vignette apparaît une fois le rendu fait par le NAS
     with pw.sync_playwright() as p:
-        b, page, erreurs = _page(p, adresse, "&panne=preparation")
-        page.click("text=Rafale")
+        espion = """(() => { window.__parties = []; const a = FormData.prototype.append;
+            FormData.prototype.append = function (n, ...r) { window.__parties.push(n); return a.call(this, n, ...r) } })()"""
+        b, page, erreurs = _page(p, adresse, avant=espion)
+        page.click("text=1 photo")
         page.wait_for_function("document.querySelector('[aria-live=polite]')?.textContent.includes('1 sur le NAS')", timeout=90000)
-        infos = page.evaluate("({...window.__preparation})")
-        statut = page.text_content("[role=status]")
-        vivante = page.evaluate("document.querySelector('video').srcObject?.getVideoTracks()[0]?.readyState")
+        page.click("text=Terminer")
+        page.wait_for_selector("h1:has-text('À traiter')")
+        page.locator("button", has_text="1 photo").first.click()
+        page.wait_for_function("[...document.querySelectorAll(\"ul[aria-label='Photos'] img\")].some(i => i.complete && i.naturalWidth > 0)", timeout=60000)
+        p0 = page.evaluate("""async () => { const s = (await (await fetch('/api/sections')).json()).sections[0];
+            return (await (await fetch('/api/sections/' + s.id + '/prises')).json()).prises[0] }""")
+        parties = page.evaluate("window.__parties")
         b.close()
     assert not erreurs, erreurs
-    assert infos["mode"] == "page" and infos["reprises"] == 1, infos
-    assert "perdue" not in statut, statut
-    assert vivante == "live"
+    assert "source" in parties and "meta" in parties and "rendu" not in parties, parties
+    assert p0["rendu_pret"] and p0["taille_rendu"] > 0
 
 
 def test_sans_imagebitmap_de_la_video(adresse):
@@ -132,7 +137,7 @@ def test_sans_imagebitmap_de_la_video(adresse):
         b, page, erreurs = _page(p, adresse, avant=avant)
         page.click("text=Rafale")
         page.wait_for_function("document.querySelector('[aria-live=polite]')?.textContent.includes('1 sur le NAS')", timeout=90000)
-        mode = page.evaluate("window.__preparation.mode")
+        mode = page.evaluate("window.__detection.mode")
         b.close()
     assert not erreurs, erreurs
     assert mode == "worker"
@@ -160,5 +165,5 @@ def test_camera_coupee_le_scan_reste_ouvert_et_journal(adresse):
         b.close()
     assert not erreurs, erreurs
     assert ouverte == 1
-    for attendu in ("worker prêt", "préparée en", "piste terminée", "scan · ouvert", "scan · fermé"):
+    for attendu in ("worker prêt", "compressé en", "piste terminée", "scan · ouvert", "scan · fermé"):
         assert attendu in journal, (attendu, journal[:600])

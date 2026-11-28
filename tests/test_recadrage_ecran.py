@@ -35,6 +35,7 @@ def test_recadrer_une_prise(adresse):
         page.wait_for_selector("h1:has-text('À traiter')")
         page.locator("button", has_text="1 photo").first.click()
         page.wait_for_selector("text=à dater")
+        page.get_by_label("Recadrer").first.wait_for(timeout=60000)      # 0.11.0 : rendu fait par le NAS d'abord
         avant = page.evaluate("""async () => { const s = (await (await fetch('/api/sections')).json()).sections[0];
             return (await (await fetch('/api/sections/' + s.id + '/prises')).json()).prises[0] }""")
         page.get_by_label("Recadrer").first.click()

@@ -1,5 +1,16 @@
 # Journal des versions
 
+## 0.11.0 — 28 novembre 2026 (redressement et filtre au NAS)
+
+- **Décision de Julien (28/11/2026)** : après trois pannes de suite sur l'iPhone (gel, prise perdue, caméra coupée), le redressement, le filtre de restauration et la vignette se font **au NAS**. Remplace sur ce point le choix du conseil du 15/11/2026 (rendu dans l'iPhone).
+- **iPhone** : détecte le tirage (petite image, worker), prend, compresse l'original en JPEG (une fois par prise, même pour une page de 4 tirages) et l'envoie avec les coins de chaque tirage. Plus d'OpenCV en pleine définition, plus d'OffscreenCanvas : `lib/scan/preparation.js` et `lib/scan/rendu.js` retirés ; `calcul.worker.js` ne fait plus que détecter. Une prise restée sur l'iPhone d'une version antérieure part encore avec son rendu, gardé tel quel.
+- **NAS** : `app/rendu.py` (Pillow seul, aucune dépendance ajoutée) : redressement de perspective (même taille que l'ancien rendu, 4000 px au plus), niveaux automatiques par canal, courbe tonale, saturation, vignettage et grain, mélange selon l'intensité ; aspect très proche de l'ancien rendu, pas identique au pixel près. `app/rendeur.py` : file de rendu dans un fil à part, une photo à la fois, reprise au démarrage, tâche « rendu » dans `/health`, nombre `a_rendre`. `POST /api/prises` : rendu facultatif (original et coins obligatoires sans rendu, sinon 422).
+- **Revue** : vignette « Préparation sur le NAS… » tant que le rendu n'est pas fait (relecture toutes les 2 s) ; « Dater et envoyer » attend la fin (le NAS refuse aussi un envoi tant qu'une photo est en préparation). `/api/sections` rend `a_rendre`, `/api/sections/{id}/prises` rend `rendu_pret`.
+- **Recadrage** : n'envoie plus que les 4 coins ; le NAS refait le rendu depuis l'original (`POST /api/prises/{id}/recadrage`, un rendu envoyé par une interface 0.10.x reste accepté). Un rendu fait avec d'anciens coins n'écrase jamais un recadrage (numéro de version).
+- **Base** : une connexion SQLite par fil (requêtes, envoi, file de rendu) au lieu d'une connexion partagée, qui levait parfois `sqlite3.InterfaceError` (échec intermittent de `test_noms_pour_millesime`).
+- Tests : rendu et recadrage au NAS, envoi refusé pendant la préparation, réception sans rendu ni coins refusée, rendu périmé ignoré, accès concurrents à la base, original seul envoyé par l'iPhone. 97 tests.
+- **Jamais essayé sur la vraie installation** : rafale sur l'iPhone, temps de rendu sur le Synology, aspect du filtre sur de vraies photos (à comparer avec un envoi 0.9.x).
+
 ## 0.10.2 — 28 novembre 2026 (l'iPhone fige puis sort du scan après quelques photos)
 
 - **Panne de la 0.10.1 sur l'iPhone** (Julien, 28/11/2026) : après quelques photos l'écran fige, puis le scan se ferme (retour aux trois modes). Cause la plus probable : l'iPhone coupe la caméra (chaleur, mémoire) ; la reprise ratait et fermait le scan. La 0.10.x demandait trop : deux workers avec chacun leur OpenCV (plus un troisième dans la page en repli), détection 6 fois par seconde sans pause, 48 Mo de pixels gardés par prise.
