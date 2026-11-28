@@ -24,6 +24,8 @@
   let erreur = $state('')
   let flash = $state(false)
   let prisesSession = $state(0)
+  let enPreparation = $state(0)      // 0.10.0 : tirages figés, encore en préparation en arrière-plan
+  let fini = $state(false)           // « Terminer » touché : on attend la fin des préparations
   let file = $state({ surIphone: 0 })
   const fin = abonner((e) => (file = e))
   const caméraPossible = typeof window !== 'undefined' && window.isSecureContext && !!navigator.mediaDevices?.getUserMedia
@@ -54,17 +56,18 @@
   }
 
   async function ouvrir(m) {
-    mode = m; erreur = ''; prisesSession = 0; ouverte = true
+    mode = m; erreur = ''; prisesSession = 0; enPreparation = 0; fini = false; ouverte = true
     vue = { quads: [], bon: false, petits: [], statut: 'Préparation de la caméra…', px: 0, tropPetit: false }
     await tick()                       // 0.9.4 : la balise <video> existe avant de créer la caméra
     if (!ouverte || !video) return
     camera = new Camera(video, dessiner)
     camera.mode = m
     camera.surPrise = declencherFlash
+    camera.surErreur = (texte) => { erreur = texte }
     camera.etape = (texte) => { if (!vue.quads.length) vue = { ...vue, statut: texte } }
     camera.surInterruption = () => relancer('Caméra coupée par l’iPhone : reprise…')
     const avant = camera.prises
-    const compter = setInterval(() => { if (camera) prisesSession = camera.prises - avant }, 250)
+    const compter = setInterval(() => { if (camera) { prisesSession = camera.prises - avant; enPreparation = camera.tiragesEnPreparation } }, 250)
     camera._compter = compter
     await demarrer()
   }
@@ -100,6 +103,18 @@
     camera = null; ouverte = false
   }
 
+  /** Croix : si des prises sont encore en préparation, on ne les jette pas (on attend comme « Terminer », sans changer d'écran). */
+  async function fermerOuTerminer() {
+    if (camera && camera.enPreparation) {
+      fini = true
+      const c = camera
+      c.marche = false; c.gen++; c.arreterFlux()
+      vue = { quads: [], bon: false, petits: [], statut: 'Préparation des dernières photos…', px: 0, tropPetit: false }
+      await c.attendrePreparations()
+    }
+    fermer()
+  }
+
   function changerMode() {
     const i = MODES.findIndex((m) => m.id === mode)
     mode = MODES[(i + 1) % MODES.length].id
@@ -113,8 +128,15 @@
     if (!n) erreur = 'Aucun tirage détecté.'
   }
 
-  function terminer() {
-    camera?.terminerSection()
+  /** « Terminer » : la caméra s'éteint, mais on attend que chaque prise soit préparée et rangée dans la file. */
+  async function terminer() {
+    if (!camera || fini) return
+    fini = true
+    const c = camera
+    c.terminerSection()
+    c.marche = false; c.gen++; c.arreterFlux()
+    vue = { quads: [], bon: false, petits: [], statut: enPreparation ? 'Préparation des dernières photos…' : 'Fin…', px: 0, tropPetit: false }
+    await c.attendrePreparations()
     fermer()
     location.hash = '#/a-traiter'
   }
@@ -126,7 +148,7 @@
     else relancer('Reprise de la caméra…')
   }
   onDestroy(() => { fin(); fermer() })
-  const enSecurite = $derived(Math.max(0, prisesSession - file.surIphone))
+  const enSecurite = $derived(Math.max(0, prisesSession - enPreparation - file.surIphone))
 </script>
 
 <svelte:document onvisibilitychange={visibilite} />
@@ -169,9 +191,9 @@
          data-flash={flash ? 'oui' : 'non'}></div>
 
     <div class="absolute inset-x-0 top-0 flex items-center justify-between gap-2 bg-gradient-to-b from-black/70 to-transparent px-4 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-6 text-white">
-      <button type="button" onclick={fermer} class="rounded-full bg-black/50 p-2" aria-label="Fermer la caméra"><X class="size-5" /></button>
+      <button type="button" onclick={fermerOuTerminer} class="rounded-full bg-black/50 p-2" aria-label="Fermer la caméra"><X class="size-5" /></button>
       <span class="rounded-full bg-black/50 px-3 py-1.5 text-sm tabular-nums" aria-live="polite">
-        {prisesSession} prise{prisesSession > 1 ? 's' : ''} · {enSecurite} sur le NAS
+        {prisesSession} prise{prisesSession > 1 ? 's' : ''}{enPreparation ? ` · ${enPreparation} en préparation` : ''} · {enSecurite} sur le NAS
       </span>
       {#if vue.quads.length}
         <span class="rounded-full px-3 py-1.5 text-sm tabular-nums {vue.tropPetit ? 'bg-destructive text-white' : 'bg-primary text-primary-foreground'}">
@@ -188,7 +210,7 @@
         </button>
         <button type="button" onclick={declencher} aria-label="Prendre la photo"
                 class="size-18 justify-self-center rounded-full border-4 border-white bg-white/20 active:bg-white/60"></button>
-        <button type="button" onclick={terminer} class="justify-self-end rounded-full bg-black/50 px-3 py-2 text-sm">Terminer</button>
+        <button type="button" onclick={terminer} disabled={fini} class="justify-self-end rounded-full bg-black/50 px-3 py-2 text-sm">{fini ? 'Patiente…' : 'Terminer'}</button>
       </div>
     </div>
   </div>

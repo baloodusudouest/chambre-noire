@@ -1,9 +1,12 @@
 <script>
-  // Revue d'une section reçue : vignettes (↺ ↻ pour tourner, ✕ pour retirer), date, puis « Dater et envoyer ».
+  // Revue d'une section reçue : vignettes (↺ ↻ pour tourner, ✕ pour retirer, toucher la photo pour la recadrer),
+  // date, puis « Dater et envoyer ».
   // Une section incomplète (album, tag, description ou rangement raté) se relance avec sa date.
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw'
   import RotateCw from '@lucide/svelte/icons/rotate-cw'
   import X from '@lucide/svelte/icons/x'
+  import Crop from '@lucide/svelte/icons/crop'
+  import Recadrage from '$lib/components/Recadrage.svelte'
   import { api } from '$lib/api.js'
   import { MOIS, noms } from '$lib/noms.js'
   import { Button } from '$lib/components/ui/button/index.js'
@@ -18,6 +21,7 @@
   let nonDatee = $state(false)
   let message = $state('')
   let attente = $state(false)
+  let aRecadrer = $state(null)       // 0.10.0 : prise ouverte dans l'éditeur de recadrage
 
   const nbPrises = $derived(prises.length)
   const anneeOk = $derived(nonDatee || (Number(annee) >= 1850 && Number(annee) <= new Date().getFullYear()))
@@ -38,6 +42,12 @@
   async function retirer(p) {
     try { await api.del(`/api/prises/${p.id}`); prises = prises.filter((x) => x.id !== p.id); onchange?.() }
     catch (err) { message = err.message }
+  }
+  function recadree(p, r) {
+    aRecadrer = null
+    p.version_rendu = r.version_rendu
+    essais[p.id] = 0
+    lire()
   }
   async function envoyer() {
     message = ''; attente = true
@@ -67,9 +77,13 @@
       {#each prises as p (p.id)}
         <li class="relative overflow-hidden rounded-lg bg-black/40">
           {#if (essais[p.id] ?? 0) < 4}
-            <img src={`/api/prises/${p.id}/vignette.jpg${essais[p.id] ? `?essai=${essais[p.id]}` : ''}`} alt="Photo à envoyer" loading="lazy" decoding="async"
-                 onerror={() => rateE(p.id)}
-                 class="aspect-square w-full object-contain transition-transform duration-200" style="transform: rotate({p.rotation * 90}deg)" />
+            <button type="button" class="block w-full" disabled={!p.taille_source} onclick={() => (aRecadrer = p)}
+                    aria-label={p.taille_source ? 'Recadrer' : 'Photo à envoyer (sans image d’origine : pas de recadrage)'}>
+              <img src={`/api/prises/${p.id}/vignette.jpg?v=${p.version_rendu ?? 0}${essais[p.id] ? `&essai=${essais[p.id]}` : ''}`} alt="" loading="lazy" decoding="async"
+                   onerror={() => rateE(p.id)}
+                   class="aspect-square w-full object-contain transition-transform duration-200" style="transform: rotate({p.rotation * 90}deg)" />
+              {#if p.taille_source}<span class="absolute top-1 right-1 rounded-full bg-black/60 p-1 text-white" aria-hidden="true"><Crop class="size-3.5" /></span>{/if}
+            </button>
           {:else}
             <button type="button" class="flex aspect-square w-full items-center justify-center p-2 text-center text-xs text-muted-foreground"
                     onclick={() => (essais[p.id] = 0)}>Image non chargée — toucher pour réessayer</button>
@@ -106,3 +120,7 @@
   {/if}
   {#if message}<p class="mt-3 text-sm text-destructive" role="alert">{message}</p>{/if}
 </section>
+
+{#if aRecadrer}
+  <Recadrage prise={aRecadrer} onfini={(r) => recadree(aRecadrer, r)} onannuler={() => (aRecadrer = null)} />
+{/if}

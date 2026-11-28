@@ -8,6 +8,13 @@ Réécriture sur le socle de « Scan Immich » (page unique servie par nginx, en
 numériser à l'iPhone les tirages papier d'albums familiaux et les envoyer dans Immich, datés, tagués, rangés.
 Dossier complet (besoin, technique, parcours, design, données, plan, écarts, avis du conseil) : `docs/dossier.md`.
 
+## État (28/11/2026) — 0.10.0 : caméra fluide et recadrage par les 4 coins.
+- Détection dans un worker (`lib/scan/detecteur.js`) et préparation des prises dans un second (`lib/scan/preparation.js`), même fichier `calcul.worker.js` ; code commun `trouver.js` (détection) et `rendu.js` (rendu, OffscreenCanvas dans le worker, `lireMat`/`ecrireMat` au lieu de `cv.imread`/`cv.imshow`). Repli dans la page si un worker ne démarre pas. `REGLAGES.maxEnPreparation` = 2.
+- File d'envoi IndexedDB version 2 : `file` (fiches légères) + `images` ; migration depuis la version 1 dans `onupgradeneeded`.
+- Recadrage : `lib/components/Recadrage.svelte` (source, coins, loupe), ouvert depuis `pages/Section.svelte` ; `POST /api/prises/{id}/recadrage` → `Attente.recadrer` ; colonnes `version_rendu`, `taille_recue`.
+- Tests caméra : `python3 tools/fausse_camera.py /home/claude/e2e` avant `pytest` (sinon sautés).
+- Jamais essayé sur la vraie installation : prises en rafale sur l'iPhone (fluidité, compteur « en préparation »), première ouverture après mise à jour avec des prises encore sur l'iPhone (migration), recadrage au doigt et loupe.
+
 ## État (28/11/2026) — 0.9.4 : caméra jamais bloquée sur « Préparation de la caméra… » (panne vue par Julien depuis l'icône d'accueil). `camera.js` : délais par étape (`delaiAutorisation`, `delaiReglage`, `delaiImage`), une seule ouverture à la fois (`gen`, `Depasse`), second essai sans ajustement, reprise sur piste coupée ; `Scanner.svelte` : étape affichée, message d'échec, arrière-plan géré. Tests `tests/test_ouverture_camera.py`. Jamais essayé sur la vraie installation : ouvrir Scanner une dizaine de fois depuis l'icône d'accueil, avec des allers-retours vers une autre appli pendant l'ouverture.
 
 ## État (23/11/2026) — 0.9.3 : listes déroulantes lisibles en sombre (`frontend/src/app.css`, bloc « Listes déroulantes (socle 0.12.2) » : `select option, select optgroup` aux couleurs `--popover`). Jamais essayé sur la vraie installation.

@@ -2,9 +2,13 @@
 // stable et assez défini. Logique reprise de Scan Immich v3.9 (camLoop, pageCamStep, captureLive, capturePage).
 // Chaque prise est rendue dans l'iPhone (redressement + filtre), puis confiée à la file d'envoi :
 // elle n'est effacée de l'iPhone qu'une fois reçue par le NAS.
-import { findPrint, findPrintNested } from './detection.js'
-import { newCanvas, release, toBlob, warp, applyFilter } from './rendu.js'
+// 0.10.0 : la prise ne fige plus l'écran : l'image est figée en un instant (ImageBitmap) puis préparée en
+// arrière-plan (preparation.js, worker) pendant que la détection continue.
+import { trouverQuads } from './trouver.js'
+import { demarrerDetecteur, detecteurActif, detecter as detecterAilleurs } from './detecteur.js'
+import { release } from './rendu.js'
 import { chargerOpenCV } from './opencv.js'
+import { preparer, prechauffer, capturer } from './preparation.js'
 import { ajouter, nouvelId } from '../fileEnvoi.js'
 
 export const REGLAGES = {
@@ -18,6 +22,7 @@ export const REGLAGES = {
   delaiAutorisation: 20000,   // ms : réponse de la caméra (iOS peut d'abord demander l'autorisation)
   delaiReglage: 3000,         // ms : chaque ajustement de définition (abandonné au-delà, on garde la définition reçue)
   delaiImage: 8000,           // ms : première image visible
+  maxEnPreparation: 2,        // prises en préparation au plus (mémoire de l'iPhone) : la suivante attend
 }
 
 /** Ouverture dépassée par une autre, ou caméra fermée pendant l'ouverture : rien à signaler. */
@@ -74,10 +79,17 @@ export class Camera {
     this.section = null
     this.prises = 0
     this.surPrise = null   // appelé au moment exact de la prise (flash à l'écran), automatique ou déclencheur
+    this.tiragesEnPreparation = 0   // tirages correspondants (une page d'album en compte jusqu'à 4)
+    this.enPreparation = 0 // prises figées, pas encore confiées à la file d'envoi (0.10.0)
+    this.surErreur = null  // surErreur(message) : une prise n'a pas pu être préparée
+    this.travaux = Promise.resolve()
   }
 
+  /** Résolue quand toutes les prises en préparation sont dans la file d'envoi (avant de quitter Scanner). */
+  attendrePreparations() { return this.travaux }
+
   reinit() {
-    Object.assign(this, { dernierT: 0, arme: true, manque: 0, occupe: false, quads: [], stableDepuis: 0, derniere: null })
+    Object.assign(this, { dernierT: 0, enDetection: false, arme: true, manque: 0, occupe: false, quads: [], stableDepuis: 0, derniere: null })
   }
 
   /**
@@ -89,6 +101,7 @@ export class Camera {
    * sans ajustement de définition. `etape(texte)` : appelé à chaque étape (affichée à l'écran).
    */
   async ouvrir() {
+    prechauffer()          // le worker charge son OpenCV pendant l'ouverture
     const gen = ++this.gen
     this.marche = false
     this.arreterFlux()
@@ -146,9 +159,10 @@ export class Camera {
     await delai(Promise.all([v.play(), imagePrete(v)]), REGLAGES.delaiImage, 'L’image de la caméra reste noire.')
     verifier()
 
-    if (!this.cv) {
+    if (!this.cv && !detecteurActif()) {
+      // 0.10.0 : la détection tourne dans un worker ; dans la page seulement si le worker ne démarre pas
       this.etape?.('Chargement de la détection…')
-      this.cv = await chargerOpenCV()
+      if (!(await demarrerDetecteur())) this.cv = await chargerOpenCV()
       verifier()
     }
     this.reinit()
@@ -187,16 +201,12 @@ export class Camera {
   /** Rafale : « Terminer » ferme la section en cours (la suivante en ouvrira une autre). */
   terminerSection() { this.section = null }
 
-  detecter(f) {
-    let r = null, mat = null
+  /** Détection dans la page (repli quand le worker de détection ne tourne pas). */
+  detecterIci(f) {
+    let mat = null
     try {
       mat = this.cv.imread(this.petite)
-      if (this.mode === 'page') {
-        r = findPrint(this.cv, mat, true)
-        return (r ? r.prints : []).filter((p) => p.fill > 0.88).map((p) => p.pts.map((q) => ({ x: q.x / f, y: q.y / f })))
-      }
-      r = findPrintNested(this.cv, mat)
-      return r && r.fill > 0.88 ? [r.pts.map((p) => ({ x: p.x / f, y: p.y / f }))] : []
+      return trouverQuads(this.cv, mat, this.mode, f)
     } catch { return [] } finally { if (mat) mat.delete() }
   }
 
@@ -204,16 +214,31 @@ export class Camera {
     if (!this.marche) return
     requestAnimationFrame((u) => this.boucle(u))
     const v = this.video
-    if (this.occupe || !this.cv || v.readyState < 2 || t - this.dernierT < 160) return
+    const ailleurs = detecteurActif()
+    // worker de détection arrêté en cours de séance : la détection reprend dans la page
+    if (!ailleurs && !this.cv && !this.chargementCv) {
+      this.chargementCv = chargerOpenCV().then((cv) => { this.cv = cv }).catch(() => {}).finally(() => { this.chargementCv = null })
+    }
+    if (this.occupe || this.enDetection || (!ailleurs && !this.cv) || v.readyState < 2 || t - this.dernierT < 160) return
     this.dernierT = t
     const vw = v.videoWidth, vh = v.videoHeight
     if (!vw || !vh) return
     const f = 420 / Math.max(vw, vh), sw = Math.round(vw * f), sh = Math.round(vh * f)
     if (!this.petite) this.petite = document.createElement('canvas')
     if (this.petite.width !== sw || this.petite.height !== sh) { this.petite.width = sw; this.petite.height = sh }
-    this.petite.getContext('2d', { willReadFrequently: true }).drawImage(v, 0, 0, sw, sh)
+    const x = this.petite.getContext('2d', { willReadFrequently: true })
+    x.drawImage(v, 0, 0, sw, sh)
+    if (!ailleurs) { this.traiter(this.detecterIci(f)); return }
+    // worker : une image à la fois ; la réponse est ignorée si la caméra a été fermée ou rouverte entre-temps
+    const gen = this.gen, mode = this.mode
+    this.enDetection = true
+    detecterAilleurs(x.getImageData(0, 0, sw, sh), mode, f)
+      .then((quads) => { if (gen === this.gen && this.marche && mode === this.mode) this.traiter(quads) })
+      .finally(() => { this.enDetection = false })
+  }
 
-    const quads = this.detecter(f)
+  /** Suite de la boucle, une fois les tirages trouvés : stabilité, statut, prise automatique. */
+  traiter(quads) {
     const maintenant = performance.now()
     if (!quads.length) {
       this.manque++; this.stableDepuis = 0
@@ -237,39 +262,42 @@ export class Camera {
     if (!n) statut = this.arme ? (this.mode === 'page' ? 'Cherche les tirages de la page…' : 'Cherche un tirage…') : (this.mode === 'page' ? 'Tourne la page' : 'Pose le tirage suivant')
     else if (!this.arme) statut = this.mode === 'page' ? 'Page prise ✓ — tourne la page' : 'Photo prise ✓ — change de tirage'
     else if (tropPetit) statut = 'Trop loin — rapproche le téléphone'
+    else if (this.enPreparation >= REGLAGES.maxEnPreparation) statut = 'Préparation des photos… un instant'
     else if (!stable) statut = (this.mode === 'page' ? `${n} tirage${n > 1 ? 's' : ''} — ` : 'Tirage détecté — ') + 'ne bouge plus…'
     else statut = 'Prise…'
     this.signaler({ quads, bon: !!stable && this.arme && !tropPetit, petits, statut, px: pxs.length ? Math.min(...pxs) : 0, tropPetit })
-    if (stable && this.arme && !tropPetit) this.prendre(quads)
+    if (stable && this.arme && !tropPetit && this.enPreparation < REGLAGES.maxEnPreparation) this.prendre(quads)
   }
 
-  /** Prise (automatique, ou déclencheur). Renvoie le nombre de tirages pris. */
+  /**
+   * Prise (automatique, ou déclencheur). Renvoie le nombre de tirages pris. L'image est figée tout de suite ;
+   * redressement, filtre et JPEG se font en arrière-plan, puis la prise part dans la file d'envoi.
+   */
   async prendre(quads = this.quads) {
     if (this.occupe || !quads.length) return 0
+    if (this.enPreparation >= REGLAGES.maxEnPreparation) return 0
     this.occupe = true
-    const v = this.video
-    const image = newCanvas(v.videoWidth, v.videoHeight)
-    image.getContext('2d').drawImage(v, 0, 0, image.width, image.height)
+    let image
+    try { image = await capturer(this.video) }
+    catch { this.occupe = false; return 0 }
     try { this.surPrise?.(quads.length) } catch { /* l'affichage ne doit jamais bloquer la prise */ }
     this.arme = false; this.derniere = quads; this.stableDepuis = 0; this.manque = 0
-    try {
-      if (this.mode !== 'rafale' || !this.section) this.section = nouvelId()   // 1 photo et Page : une section par prise
-      const source = await toBlob(image, 'image/jpeg', REGLAGES.qualite)
-      for (const q of quads) {
-        const redresse = warp(this.cv, image, q, REGLAGES.tailleMax)
-        const filtre = applyFilter(redresse, REGLAGES.filtre, REGLAGES.intensite)
-        const rendu = await toBlob(filtre, 'image/jpeg', REGLAGES.qualite)
-        if (filtre !== redresse) release(filtre)
-        release(redresse)
-        this.prises++
-        await ajouter({ section: this.section, mode: this.mode, ordre: this.prises,
-                        coins: q.map((p) => [Math.round(p.x), Math.round(p.y)]), rotation: 0,
-                        filtre: REGLAGES.filtre, intensite: REGLAGES.intensite }, rendu, source)
+    if (this.mode !== 'rafale' || !this.section) this.section = nouvelId()   // 1 photo et Page : une section par prise
+    const section = this.section, mode = this.mode
+    const coins = quads.map((q) => q.map((p) => [Math.round(p.x), Math.round(p.y)]))
+    const ordres = quads.map(() => ++this.prises)
+    this.enPreparation++; this.tiragesEnPreparation += ordres.length
+    this.occupe = false
+    const travail = preparer(image, quads, REGLAGES, true).then(async ({ source, rendus }) => {
+      for (let i = 0; i < rendus.length; i++) {
+        await ajouter({ section, mode, ordre: ordres[i], coins: coins[i], rotation: 0,
+                        filtre: REGLAGES.filtre, intensite: REGLAGES.intensite }, rendus[i], source)
       }
-      return quads.length
-    } finally {
-      release(image)
-      this.occupe = false
-    }
+    }).catch((e) => {
+      this.prises -= ordres.length
+      try { this.surErreur?.('Prise perdue : ' + (e?.message || e) + ' Refais-la.') } catch { /* rien */ }
+    }).finally(() => { this.enPreparation--; this.tiragesEnPreparation -= ordres.length })
+    this.travaux = this.travaux.then(() => travail)
+    return quads.length
   }
 }

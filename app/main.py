@@ -443,6 +443,20 @@ def image_de_prise(pid: str, quoi: str):
     return FileResponse(chemin, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
 
+@app.post("/api/prises/{pid}/recadrage")
+async def recadrer_prise(pid: str, coins: str = Form(...), rendu: UploadFile = File(...)):
+    """0.10.0 : nouveau rendu d'une prise, refait dans l'iPhone depuis la source avec quatre coins placés à la
+    main (revue). N'écrit rien dans Immich ; la source reste celle reçue."""
+    try:
+        corps = await _lire_plafonne(rendu, "rendu")
+        r = await asyncio.to_thread(ETAT["attente"].recadrer, pid, json.loads(coins), corps)
+    except (ErreurPrise, json.JSONDecodeError, TypeError, ValueError) as e:
+        raise HTTPException(422, str(e) or "Recadrage illisible.")
+    if not r:
+        raise HTTPException(404, "Prise introuvable, déjà envoyée ou sans image d'origine.")
+    return r
+
+
 @app.patch("/api/prises/{pid}")
 def modifier_prise(pid: str, corps: dict = Body(...)):
     """Rotation à la main à la revue (quarts de tour, sens horaire). N'écrit rien dans Immich."""

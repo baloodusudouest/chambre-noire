@@ -1,8 +1,26 @@
 // Rendu d'une prise, repris tel quel de Scan Immich v3.9 : redressement de perspective (OpenCV), rotation
 // écrite dans les pixels, filtres de restauration (grain à graine fixe : même rendu à chaque fois).
 // Le rendu reste dans l'iPhone (avis du conseil) : ce que l'on voit est ce qui part.
+// 0.10.0 : le même code tourne aussi dans un worker (calcul.worker.js) : toile OffscreenCanvas hors de la page,
+// pixels lus et écrits par getImageData / putImageData (cv.imread et cv.imshow exigent une page).
 /* eslint-disable */
-function newCanvas(w, h){ const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; }
+const DANS_PAGE = typeof document !== 'undefined';
+function newCanvas(w, h){
+  w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h));
+  if (!DANS_PAGE) return new OffscreenCanvas(w, h);
+  const c = document.createElement('canvas'); c.width = w; c.height = h; return c;
+}
+/** Pixels RGBA d'une toile (page ou worker) dans une cv.Mat. */
+function lireMat(cv, c){
+  const x = c.getContext('2d', {willReadFrequently:true});
+  return cv.matFromImageData(x.getImageData(0, 0, c.width, c.height));
+}
+/** cv.Mat RGBA (CV_8UC4) écrite dans une toile de sa taille. */
+function ecrireMat(mat, c){
+  c.width = mat.cols; c.height = mat.rows;
+  const img = new ImageData(new Uint8ClampedArray(mat.data), mat.cols, mat.rows);
+  c.getContext('2d').putImageData(img, 0, 0);
+}
 function release(c){ if (c && c.width) { c.width = 0; c.height = 0; } }
 function downscale(src, max){
   const f = Math.min(1, max / Math.max(src.width, src.height));
@@ -18,7 +36,10 @@ function rotateCanvas(src, q){
   x.drawImage(src, -src.width / 2, -src.height / 2);
   return c;
 }
-function toBlob(c, type, q){ return new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('Encodage JPEG impossible')), type, q)); }
+function toBlob(c, type, q){
+  if (typeof c.convertToBlob === 'function') return c.convertToBlob({type, quality: q});
+  return new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('Encodage JPEG impossible')), type, q));
+}
 
 function warp(cv, src, pts, maxSide){
   const [tl, tr, br, bl] = pts;
@@ -29,13 +50,13 @@ function warp(cv, src, pts, maxSide){
   if (cv) {
     const mats = [];
     try {
-      const s = cv.imread(src); mats.push(s);
+      const s = lireMat(cv, src); mats.push(s);
       const sT = cv.matFromArray(4, 1, cv.CV_32FC2, [tl.x,tl.y, tr.x,tr.y, br.x,br.y, bl.x,bl.y]); mats.push(sT);
       const dT = cv.matFromArray(4, 1, cv.CV_32FC2, [0,0, w,0, w,h, 0,h]); mats.push(dT);
       const T = cv.getPerspectiveTransform(sT, dT); mats.push(T);
       const d = new cv.Mat(); mats.push(d);
       cv.warpPerspective(s, d, T, new cv.Size(w, h), cv.INTER_LINEAR, cv.BORDER_REPLICATE, new cv.Scalar());
-      const out = newCanvas(w, h); cv.imshow(out, d);
+      const out = newCanvas(w, h); ecrireMat(d, out);
       return out;
     } catch(e){ console.warn('Warp', e); }
     finally { mats.forEach(m => { try { m.delete(); } catch(e){} }); }

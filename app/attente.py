@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import os
 import re
 import shutil
@@ -88,7 +89,9 @@ class Attente:
             ("section", "album", "TEXT"), ("section", "tag", "TEXT"), ("section", "etapes", "TEXT"),
             ("section", "progression", "TEXT"), ("section", "erreur", "TEXT"),
             # 0.7.6 (M33) : date de l'envoi dans Immich, et date où ses fichiers ont été effacés de la zone d'attente
-            ("prise", "envoyee_le", "TEXT"), ("prise", "purgee_le", "TEXT")):
+            ("prise", "envoyee_le", "TEXT"), ("prise", "purgee_le", "TEXT"),
+            # 0.10.0 : recadrage à la revue (numéro du rendu, pour les adresses d'image ; taille reçue de l'iPhone)
+            ("prise", "version_rendu", "INTEGER NOT NULL DEFAULT 0"), ("prise", "taille_recue", "INTEGER")):
             if colonne not in [c[1] for c in self._db.execute(f"PRAGMA table_info({table})")]:
                 self._db.execute(f"ALTER TABLE {table} ADD COLUMN {colonne} {defn}")
         self._db.commit()
@@ -121,9 +124,10 @@ class Attente:
         if not rendu:
             raise ErreurPrise("Image rendue absente.")
         with self._verrou:
-            deja = self._db.execute("SELECT taille_rendu FROM prise WHERE id=?", (pid,)).fetchone()
+            deja = self._db.execute("SELECT taille_rendu, taille_recue FROM prise WHERE id=?", (pid,)).fetchone()
             if deja:
-                if deja["taille_rendu"] != len(rendu):
+                # 0.10.0 : un rendu recadré change de taille ; un renvoi de l'iPhone se compare à la taille reçue
+                if (deja["taille_recue"] or deja["taille_rendu"]) != len(rendu):
                     raise ErreurPrise("Cet identifiant de prise est déjà pris par une autre image.")
                 return {"ok": True, "id": pid, "deja": True}
             if espace_libre(self.dossier) - len(rendu) - len(source or b"") < ESPACE_MIN:
@@ -137,13 +141,47 @@ class Attente:
             self._db.execute("INSERT OR IGNORE INTO section(id, mode, creee_le) VALUES (?,?,?)", (sid, mode, maintenant))
             self._db.execute(
                 "INSERT INTO prise(id, section_id, ordre, prise_le, recue_le, coins, rotation, filtre, intensite,"
-                " taille_rendu, taille_source) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                " taille_rendu, taille_source, taille_recue) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 (pid, sid, int(meta.get("ordre", 0)), str(meta.get("prise_le") or maintenant), maintenant,
                  json.dumps(meta.get("coins")) if meta.get("coins") is not None else None,
                  int(meta.get("rotation", 0)) % 4, meta.get("filtre"), meta.get("intensite"),
-                 len(rendu), len(source or b"")))
+                 len(rendu), len(source or b""), len(rendu)))
             self._db.commit()
         return {"ok": True, "id": pid, "deja": False}
+
+    # ------------------------------------------------------------------ recadrage (0.10.0)
+    def recadrer(self, pid: str, coins, rendu: bytes) -> dict | None:
+        """Remplace le rendu d'une prise pas encore envoyée par celui refait dans l'iPhone à partir de la source
+        et de quatre coins déplacés à la main. La source ne change pas ; la vignette est refaite. Rend
+        {id, version_rendu} ou None (prise introuvable, déjà envoyée, ou sans source)."""
+        if not ID.match(pid):
+            return None
+        if (not isinstance(coins, list) or len(coins) != 4 or
+                not all(isinstance(c, (list, tuple)) and len(c) == 2 and
+                        all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and 0 <= v <= 100_000 for v in c)
+                        for c in coins)):
+            raise ErreurPrise("Coins illisibles : quatre points [x, y] attendus.")
+        if not rendu or len(rendu) > TAILLE_MAX:
+            raise ErreurPrise("Image rendue absente ou trop lourde.")
+        if not rendu.startswith(JPEG):
+            raise ErreurPrise("Le fichier rendu n'est pas un JPEG.")
+        verifier_pixels("rendu", rendu)
+        with self._verrou:
+            ligne = self._db.execute("SELECT section_id, statut, taille_source, version_rendu FROM prise WHERE id=?", (pid,)).fetchone()
+            if not ligne or ligne["statut"] != "attente" or not ligne["taille_source"]:
+                return None
+            dossier = self.dossier / "attente" / ligne["section_id"]
+            if not (dossier / f"{pid}-source.jpg").is_file():
+                return None
+            self._ecrire(dossier / f"{pid}-rendu.jpg", rendu)
+            (dossier / f"{pid}-vignette.jpg").unlink(missing_ok=True)
+            version = int(ligne["version_rendu"] or 0) + 1
+            self._db.execute("UPDATE prise SET coins=?, taille_rendu=?, version_rendu=?, erreur=NULL WHERE id=?",
+                             (json.dumps([[round(float(x), 1), round(float(y), 1)] for x, y in coins]), len(rendu), version, pid))
+            self._db.commit()
+            sid = ligne["section_id"]
+        self.noter(sid, "recadrage", {"prise": pid, "version": version})
+        return {"id": pid, "version_rendu": version}
 
     @staticmethod
     def _ecrire(chemin: Path, contenu: bytes) -> None:
@@ -240,9 +278,17 @@ class Attente:
 
     def prises(self, section: str) -> list[dict]:
         lignes = self._db.execute(
-            "SELECT id, ordre, prise_le, rotation, filtre, taille_rendu, taille_source, erreur FROM prise"
-            " WHERE section_id=? AND statut='attente' ORDER BY ordre, prise_le", (section,)).fetchall()
-        return [dict(l) for l in lignes]
+            "SELECT id, ordre, prise_le, rotation, filtre, intensite, coins, taille_rendu, taille_source, version_rendu, erreur"
+            " FROM prise WHERE section_id=? AND statut='attente' ORDER BY ordre, prise_le", (section,)).fetchall()
+        prises = []
+        for l in lignes:
+            d = dict(l)
+            try:
+                d["coins"] = json.loads(d["coins"]) if d["coins"] else None
+            except ValueError:
+                d["coins"] = None
+            prises.append(d)
+        return prises
 
     def fichier(self, pid: str, quoi: str = "rendu") -> Path | None:
         if not ID.match(pid) or quoi not in ("rendu", "source"):
