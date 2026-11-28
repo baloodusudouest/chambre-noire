@@ -105,3 +105,34 @@ def test_reprise_d_une_file_version_1(adresse):
         b.close()
     assert not erreurs, erreurs
     assert recue
+
+
+def test_worker_en_panne_prise_refaite_dans_la_page(adresse):
+    # 0.10.1 : le worker échoue sur la prise (comme sur l'iPhone) : elle est refaite dans la page, rien de perdu
+    with pw.sync_playwright() as p:
+        b, page, erreurs = _page(p, adresse, "&panne=preparation")
+        page.click("text=Rafale")
+        page.wait_for_function("document.querySelector('[aria-live=polite]')?.textContent.includes('1 sur le NAS')", timeout=90000)
+        infos = page.evaluate("({...window.__preparation})")
+        statut = page.text_content("[role=status]")
+        vivante = page.evaluate("document.querySelector('video').srcObject?.getVideoTracks()[0]?.readyState")
+        b.close()
+    assert not erreurs, erreurs
+    assert infos["mode"] == "page" and infos["reprises"] == 1, infos
+    assert "perdue" not in statut, statut
+    assert vivante == "live"
+
+
+def test_sans_imagebitmap_de_la_video(adresse):
+    # 0.10.1 : createImageBitmap(vidéo) n'est plus utilisé pour figer la prise (cause de la panne sur l'iPhone)
+    avant = """(() => { const c = window.createImageBitmap; window.createImageBitmap = function (src, ...r) {
+        if (src instanceof HTMLVideoElement) return Promise.reject(new DOMException('The object is in an invalid state.', 'InvalidStateError'));
+        return c.call(this, src, ...r) } })()"""
+    with pw.sync_playwright() as p:
+        b, page, erreurs = _page(p, adresse, avant=avant)
+        page.click("text=Rafale")
+        page.wait_for_function("document.querySelector('[aria-live=polite]')?.textContent.includes('1 sur le NAS')", timeout=90000)
+        mode = page.evaluate("window.__preparation.mode")
+        b.close()
+    assert not erreurs, erreurs
+    assert mode == "worker"

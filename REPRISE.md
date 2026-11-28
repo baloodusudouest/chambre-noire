@@ -8,6 +8,8 @@ Réécriture sur le socle de « Scan Immich » (page unique servie par nginx, en
 numériser à l'iPhone les tirages papier d'albums familiaux et les envoyer dans Immich, datés, tagués, rangés.
 Dossier complet (besoin, technique, parcours, design, données, plan, écarts, avis du conseil) : `docs/dossier.md`.
 
+## État (28/11/2026) — 0.10.1 : la 0.10.0 perdait la première prise sur l'iPhone (« The object is in an invalid state », écran noir) : plus d'ImageBitmap de la vidéo ; prise figée par une toile, pixels copiés au worker, prise refaite dans la page si le worker échoue. Jamais essayé sur la vraie installation : une rafale sur l'iPhone ; si le message revient, il dit maintenant l'étape en cause.
+
 ## État (28/11/2026) — 0.10.0 : caméra fluide et recadrage par les 4 coins.
 - Détection dans un worker (`lib/scan/detecteur.js`) et préparation des prises dans un second (`lib/scan/preparation.js`), même fichier `calcul.worker.js` ; code commun `trouver.js` (détection) et `rendu.js` (rendu, OffscreenCanvas dans le worker, `lireMat`/`ecrireMat` au lieu de `cv.imread`/`cv.imshow`). Repli dans la page si un worker ne démarre pas. `REGLAGES.maxEnPreparation` = 2.
 - File d'envoi IndexedDB version 2 : `file` (fiches légères) + `images` ; migration depuis la version 1 dans `onupgradeneeded`.

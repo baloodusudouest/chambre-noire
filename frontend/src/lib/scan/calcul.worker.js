@@ -6,7 +6,7 @@
 // Messages reçus :
 //   {type: 'essai'}                                         → {type: 'pret', ok, raison?}
 //   {type: 'detecter', id, image: ImageData, mode, f}       → {type: 'quads', id, quads} | {type: 'echec', id, message}
-//   {type: 'preparer', id, image: ImageBitmap, quads, reglages, avecSource}
+//   {type: 'preparer', id, image: ImageData, quads, reglages, avecSource}   (0.10.1 : pixels, plus d'ImageBitmap)
 //                                                           → {type: 'fait', id, source?, rendus: [Blob]} | {type: 'echec', id, message}
 // Les travaux passent l'un après l'autre (une seule image pleine définition en mémoire à la fois).
 import { newCanvas, release, toBlob, warp, applyFilter } from './rendu.js'
@@ -44,24 +44,35 @@ function chargerCv() {
   return cvPret
 }
 
-async function preparer({ image, quads, reglages, avecSource }) {
-  const cv = await chargerCv()
-  const toile = newCanvas(image.width, image.height)
-  toile.getContext('2d').drawImage(image, 0, 0)
-  image.close()
+async function preparer({ image, quads, reglages, avecSource, panne }) {
+  let etape = 'chargement de la détection'
   try {
-    const source = avecSource ? await toBlob(toile, 'image/jpeg', reglages.qualite) : null
-    const rendus = []
-    for (const q of quads) {
-      const redresse = warp(cv, toile, q, reglages.tailleMax)
-      const filtre = applyFilter(redresse, reglages.filtre, reglages.intensite)
-      rendus.push(await toBlob(filtre, 'image/jpeg', reglages.qualite))
-      if (filtre !== redresse) release(filtre)
-      release(redresse)
+    const cv = await chargerCv()
+    if (panne) throw new Error('panne simulée (banc d’essai)')
+    etape = 'lecture de l’image'
+    const toile = newCanvas(image.width, image.height)
+    toile.getContext('2d', { willReadFrequently: true }).putImageData(image, 0, 0)
+    try {
+      etape = 'JPEG de l’original'
+      const source = avecSource ? await toBlob(toile, 'image/jpeg', reglages.qualite) : null
+      const rendus = []
+      for (const q of quads) {
+        etape = 'redressement'
+        const redresse = warp(cv, toile, q, reglages.tailleMax)
+        etape = 'filtre'
+        const filtre = applyFilter(redresse, reglages.filtre, reglages.intensite)
+        etape = 'JPEG du rendu'
+        rendus.push(await toBlob(filtre, 'image/jpeg', reglages.qualite))
+        if (filtre !== redresse) release(filtre)
+        release(redresse)
+      }
+      return { source, rendus }
+    } finally {
+      release(toile)
     }
-    return { source, rendus }
-  } finally {
-    release(toile)
+  } catch (e) {
+    // l'étape en cause accompagne le message : il remonte à l'écran si la reprise dans la page échoue aussi
+    throw new Error(`${etape} : ${e?.name && e.name !== 'Error' ? e.name + ' — ' : ''}${e?.message || e}`)
   }
 }
 
@@ -94,6 +105,6 @@ self.onmessage = (e) => {
   if (m.type === 'preparer') {
     file = file.then(() => preparer(m))
       .then((r) => self.postMessage({ type: 'fait', id: m.id, ...r }))
-      .catch((err) => { try { m.image?.close?.() } catch { /* déjà fermée */ } self.postMessage({ type: 'echec', id: m.id, message: err?.message || String(err) }) })
+      .catch((err) => self.postMessage({ type: 'echec', id: m.id, message: err?.message || String(err) }))
   }
 }

@@ -1,5 +1,14 @@
 # Journal des versions
 
+## 0.10.1 — 28 novembre 2026 (prise perdue et écran noir dès la première photo sur l'iPhone)
+
+- **Panne de la 0.10.0 sur l'iPhone** (Julien, 28/11/2026) : dès la première prise en rafale, « Prise perdue : The object is in an invalid state. Refais-la. », compteur à 0 et image de la caméra noire. Cause : l'image figée par `createImageBitmap(vidéo)` puis transférée au worker arrive inutilisable dans Safari d'iOS (et figer la vidéo ainsi peut couper son affichage).
+- `lib/scan/preparation.js` (fichier refait) : la prise est figée par une toile (`drawImage` de la vidéo), copiée en pixels (`ImageData`) ; le worker en reçoit une copie, la page garde l'original jusqu'à la réponse. **Si le worker échoue, la même prise est refaite dans la page** (rien de perdu) et la suite de la séance se prépare dans la page (`window.__preparation.reprises`). Le recadrage passe par le même chemin.
+- `calcul.worker.js` : reçoit des pixels (`putImageData` sur une OffscreenCanvas), plus d'ImageBitmap ; un échec dit son étape (lecture de l'image, redressement, filtre, JPEG). Banc d'essai : `?essai&panne=preparation`.
+- `Scanner.svelte` : un message de prise s'efface après 8 s (le statut de la caméra redevient visible).
+- Tests : `test_fluidite.py` + 2 (worker en panne : prise refaite dans la page, caméra toujours allumée ; `createImageBitmap` de la vidéo refusé comme sur l'iPhone : la prise passe). 90 tests.
+- **Jamais essayé sur la vraie installation (iPhone).**
+
 ## 0.10.0 — 28 novembre 2026 (caméra fluide, recadrage par les 4 coins)
 
 - **Plus de ralentissement au fil des prises** (constaté par Julien le 28/11/2026). Trois causes, mesurées dans Chromium :

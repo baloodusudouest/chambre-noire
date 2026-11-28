@@ -25,6 +25,7 @@
   let flash = $state(false)
   let prisesSession = $state(0)
   let enPreparation = $state(0)      // 0.10.0 : tirages figés, encore en préparation en arrière-plan
+  let effacerErreur = 0              // 0.10.1 : un message de prise s'efface (le statut de la caméra redevient visible)
   let fini = $state(false)           // « Terminer » touché : on attend la fin des préparations
   let file = $state({ surIphone: 0 })
   const fin = abonner((e) => (file = e))
@@ -63,7 +64,7 @@
     camera = new Camera(video, dessiner)
     camera.mode = m
     camera.surPrise = declencherFlash
-    camera.surErreur = (texte) => { erreur = texte }
+    camera.surErreur = (texte) => { erreur = texte; clearTimeout(effacerErreur); effacerErreur = setTimeout(() => { if (erreur === texte) erreur = '' }, 8000) }
     camera.etape = (texte) => { if (!vue.quads.length) vue = { ...vue, statut: texte } }
     camera.surInterruption = () => relancer('Caméra coupée par l’iPhone : reprise…')
     const avant = camera.prises

@@ -3,7 +3,8 @@
 // Chaque prise est rendue dans l'iPhone (redressement + filtre), puis confiée à la file d'envoi :
 // elle n'est effacée de l'iPhone qu'une fois reçue par le NAS.
 // 0.10.0 : la prise ne fige plus l'écran : l'image est figée en un instant (ImageBitmap) puis préparée en
-// arrière-plan (preparation.js, worker) pendant que la détection continue.
+// arrière-plan (preparation.js, worker) pendant que la détection continue. 0.10.1 : image figée par une toile
+// (createImageBitmap de la vidéo rendait l'image inutilisable sur l'iPhone).
 import { trouverQuads } from './trouver.js'
 import { demarrerDetecteur, detecteurActif, detecter as detecterAilleurs } from './detecteur.js'
 import { release } from './rendu.js'
@@ -278,7 +279,7 @@ export class Camera {
     if (this.enPreparation >= REGLAGES.maxEnPreparation) return 0
     this.occupe = true
     let image
-    try { image = await capturer(this.video) }
+    try { image = capturer(this.video) }
     catch { this.occupe = false; return 0 }
     try { this.surPrise?.(quads.length) } catch { /* l'affichage ne doit jamais bloquer la prise */ }
     this.arme = false; this.derniere = quads; this.stableDepuis = 0; this.manque = 0
