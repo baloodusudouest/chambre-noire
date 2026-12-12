@@ -1,5 +1,8 @@
 # Journal des versions
 
+## 0.11.2 — 12 décembre 2026 (adresses de programme inconnues : 404)
+- **Garde du socle 0.12.5** (audit « 20 signes » du 12/12/2026) : `/api/…`, `/ha/…` ou `/externe/…` inconnue répond 404 en JSON « Adresse inconnue. » au lieu de la page d'accueil en 200 (l'écran restait sur « Lecture… »). Test `tests/test_adresses_inconnues.py`. **Jamais essayé sur la vraie installation.**
+
 ## 0.11.1 — 28 novembre 2026 (purge journalisée, python-multipart)
 - Purge de la zone d'attente en échec : une ligne de journal (revue du 28/11/2026) ; le tour reste suivi dans la santé des tâches.
 - `python-multipart==0.0.32` (au lieu de 0.0.20), comme carnet.
