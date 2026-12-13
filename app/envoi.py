@@ -127,6 +127,7 @@ class Envoyeur:
     def __init__(self, attente: Attente, immich: ImmichEcriture, noms_actuels):
         """noms_actuels() → (libellé, album des non datées) : lus au moment de chaque envoi (écran Réglages)."""
         self.attente, self.immich, self.noms_actuels = attente, immich, noms_actuels
+        self.apres = None                     # 0.12.0 : appelé à la fin de chaque envoi (l'« À traiter » de l'Anneau)
         self._verrou = threading.Lock()
         self._fils: dict[str, threading.Thread] = {}
 
@@ -164,6 +165,9 @@ class Envoyeur:
         except Exception as e:  # noqa: BLE001 — 0.7.1 : une erreur imprévue rend la section relançable
             self.attente.maj_section(sid, statut="incomplete", progression=None,
                                      erreur=f"Envoi interrompu : {type(e).__name__} : {e}"[:300])
+        finally:
+            if self.apres:
+                self.apres()
 
     def _envoyer_les_prises(self, sid: str) -> None:
         s = self.attente.section(sid)

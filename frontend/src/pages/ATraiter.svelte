@@ -9,6 +9,7 @@
   import { abonner, pousser, refusees, abandonner } from '$lib/fileEnvoi.js'
   import { Button } from '$lib/components/ui/button/index.js'
   import Section from './Section.svelte'
+  import AllerALaTuile from '$lib/services/AllerALaTuile.svelte'   // contrat 4 : « #/a-traiter?tuile=<id> »
 
   let { ondeconnecte, session } = $props()
   let file = $state({ surIphone: 0, refusees: 0, envoi: false, erreur: '' })
@@ -32,6 +33,13 @@
     if (choisi === nom + (section?.id ?? '')) { choisi = null; return }
     choisi = nom + (section?.id ?? '')
     if (nom === 'refusees') rejetees = await refusees()
+  }
+  // Contrat 4 : ids des tuiles lues par l'Anneau (les mêmes que `_tuiles_a_traiter` dans main.py), sur la première
+  // section de chaque genre ; les ids de section sont aléatoires et ne servent pas d'id de tuile.
+  const genre = (s) => (s.statut === 'incomplete' ? 'envoi-incomplet' : s.statut === 'envoi' ? null : 'a-dater')
+  const idTuile = (s) => {
+    const g = genre(s)
+    return g && sections.find((x) => genre(x) === g)?.id === s.id ? g : undefined
   }
   const sectionChoisie = $derived(sections?.find((s) => choisi === 'section' + s.id))
   async function oublier(id) { await abandonner(id); rejetees = await refusees() }
@@ -62,7 +70,7 @@
     </button>
   {/if}
   {#each sections ?? [] as s (s.id)}
-    <button type="button" role="listitem" aria-pressed={choisi === 'section' + s.id} onclick={() => ouvrir('section', s)}
+    <button type="button" role="listitem" id={idTuile(s)} aria-pressed={choisi === 'section' + s.id} onclick={() => ouvrir('section', s)}
             class="flex min-h-28 flex-col gap-1 rounded-2xl border bg-card p-4 text-left transition-colors hover:border-primary aria-pressed:border-primary">
       <CalendarClock class="size-6 {s.statut === 'incomplete' ? 'text-destructive' : 'text-primary'}" aria-hidden="true" />
       <span class="text-3xl font-light tabular-nums">{s.statut === 'incomplete' || s.statut === 'envoi' ? s.envoyees + s.prises : s.prises}</span>
@@ -71,6 +79,8 @@
     </button>
   {/each}
 </div>
+
+<AllerALaTuile pret={sections != null} />
 
 {#if choisi === 'iphone'}
   <section class="mt-4 rounded-2xl border bg-card p-5" aria-label="Sur l’iPhone">

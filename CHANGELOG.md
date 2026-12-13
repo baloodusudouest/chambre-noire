@@ -1,5 +1,11 @@
 # Journal des versions
 
+## 0.12.0 — 13 décembre 2026 (contrat 4 : nombres « À traiter » lus par l'Anneau ; maison.py 0.12.0)
+- **Contrat 4** (socle 0.14.0, `maison.py` 0.12.0) : `GET /api/maison/a-traiter` (session ou `ANNEAU_CLE`, jamais le jeton commun) publie les tuiles de l'écran « À traiter » qui attendent une décision : « Sections à dater » (`a-dater`) et « Envois incomplets » (`envoi-incomplet`), calculées depuis la même source que l'écran (`/api/sections`). Lien : `#/a-traiter`. Les prises encore sur l'iPhone ou refusées ne sont connues que de l'iPhone : pas publiées.
+- **Écran** : ces deux tuiles portent leur `id` (première section de chaque genre) et l'écran contient `AllerALaTuile` : `#/a-traiter?tuile=<id>` défile jusqu'à la tuile. Le routeur ignore ce qui suit « ? ».
+- Le calcul est oublié après chaque geste qui change l'« À traiter » : réception d'une prise, retrait d'une prise, lancement d'un envoi, fin d'un envoi (`Envoyeur.apres`), annulation d'un envoi.
+- Tests : `tests/test_a_traiter.py` (accès, nombres égaux à l'écran, gestes), `tests/test_a_traiter_ecran.py` (écran sur `?tuile=`). **Jamais essayé sur la vraie installation.**
+
 ## 0.11.2 — 12 décembre 2026 (adresses de programme inconnues : 404)
 - **Garde du socle 0.12.5** (audit « 20 signes » du 12/12/2026) : `/api/…`, `/ha/…` ou `/externe/…` inconnue répond 404 en JSON « Adresse inconnue. » au lieu de la page d'accueil en 200 (l'écran restait sur « Lecture… »). Test `tests/test_adresses_inconnues.py`. **Jamais essayé sur la vraie installation.**
 

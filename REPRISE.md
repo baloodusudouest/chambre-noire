@@ -2,6 +2,8 @@
 
 À lire en premier ; mis à jour dans le même commit que le code.
 
+> **0.12.0 (13 décembre 2026)** : contrat 4, « À traiter » lu par l'Anneau (`GET /api/maison/a-traiter` : « Sections à dater », « Envois incomplets » ; ids `a-dater`, `envoi-incomplet` dans l'écran ; `maison.py` 0.12.0). Jamais essayé sur la vraie installation.
+
 > **0.11.2 (12 décembre 2026)** : garde du socle 0.12.5, une adresse `/api`, `/ha`, `/externe` inconnue répond 404 (audit « 20 signes »). Jamais essayé sur la vraie installation.
 
 ## Ce que c'est
@@ -9,6 +11,8 @@
 Réécriture sur le socle de « Scan Immich » (page unique servie par nginx, en service depuis le 28/10/2026) :
 numériser à l'iPhone les tirages papier d'albums familiaux et les envoyer dans Immich, datés, tagués, rangés.
 Dossier complet (besoin, technique, parcours, design, données, plan, écarts, avis du conseil) : `docs/dossier.md`.
+
+## État (13/12/2026) — 0.12.0 : contrat 4, nombres « À traiter » lus par l'Anneau (`_tuiles_a_traiter` dans `main.py`, `A_TRAITER.oublier()` après chaque geste ; `AllerALaTuile` dans `pages/ATraiter.svelte`). Jamais essayé sur la vraie installation.
 
 ## État (28/11/2026) — 0.11.1 : purge en échec journalisée (`log` dans `main.py`) ; python-multipart 0.0.32. Jamais essayé sur la vraie installation.
 

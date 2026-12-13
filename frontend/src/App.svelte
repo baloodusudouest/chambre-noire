@@ -29,7 +29,7 @@
   abonner((e) => { file = e; if (e.connexion && connecte) connecte = false })
 
   function lirePage() {
-    const p = location.hash.replace('#/', '')
+    const p = location.hash.replace('#/', '').split('?')[0]   // « #/a-traiter?tuile=… » (contrat 4)
     return onglets.some((o) => o.page === p) ? p : 'scanner'
   }
 

@@ -85,6 +85,7 @@ async def cycle(app: FastAPI):
                 immich=Immich(cfg.immich_url, cfg.immich_cle, transport), attente=Attente(cfg.data),
                 apprentissage=ApprentissageImmich(cfg.ml_url, transport))
     ETAT["envoyeur"] = Envoyeur(ETAT["attente"], ImmichEcriture(cfg.immich_url, cfg.immich_cle, transport), noms_actuels)
+    ETAT["envoyeur"].apres = lambda: A_TRAITER.oublier()      # fin d'un envoi : l'Anneau relit le nouveau nombre
     reprendre_reglages(ETAT["attente"], cfg)
     ETAT["attente"].reprendre_envois_interrompus()          # 0.7.1 : section figée « envoi » après un redémarrage
     maison.TACHES.declarer(TACHE_PURGE, PURGE_TOUTES)
@@ -407,6 +408,24 @@ SERVICES.ajouter(
 maison.monter_services(app, SERVICES, lambda r: "sessions" in ETAT and ETAT["sessions"].connecte(r.cookies))
 
 
+def _session_ok(r) -> bool:
+    return "sessions" in ETAT and ETAT["sessions"].connecte(r.cookies)
+
+
+def _tuiles_a_traiter() -> list[dict]:
+    """Contrat 4 (0.12.0) : les tuiles de l'écran « À traiter » qui attendent une décision, même calcul que
+    /api/sections (l'écran). Une tuile par genre de section : les identifiants de section sont aléatoires et ne
+    peuvent pas servir d'id. Les prises encore sur l'iPhone ou refusées ne sont connues que de l'iPhone."""
+    sections = ETAT["attente"].sections()
+    incompletes = sum(1 for s in sections if s["statut"] == "incomplete")
+    a_dater = sum(1 for s in sections if s["statut"] not in ("incomplete", "envoi"))
+    return [{"id": "a-dater", "nom": "Sections à dater", "nombre": a_dater},
+            {"id": "envoi-incomplet", "nom": "Envois incomplets", "nombre": incompletes}]
+
+
+A_TRAITER = maison.monter_a_traiter(app, _tuiles_a_traiter, _session_ok, lien="#/a-traiter")
+
+
 # ================================================================ zone d'attente (étape 2)
 
 @app.post("/api/prises", status_code=201)
@@ -422,6 +441,7 @@ async def recevoir_prise(meta: str = Form(...), rendu: UploadFile | None = File(
         r = await asyncio.to_thread(ETAT["attente"].recevoir, donnees, corps_rendu, corps_source)
         if r.pop("a_rendre", False):
             ETAT["rendeur"].signaler()
+        A_TRAITER.oublier()
         return r
     except ErreurEspace as e:                # 507 : l'iPhone garde la prise et réessaie plus tard
         raise HTTPException(507, str(e))
@@ -500,6 +520,7 @@ def envoyer_section(sid: str, corps: dict = Body(default={})):
         ETAT["envoyeur"].lancer(sid, int(corps.get("annee") or 0), int(corps.get("mois") or 0), bool(corps.get("non_datee")))
     except ErreurEnvoi as e:
         raise HTTPException(409, str(e))
+    A_TRAITER.oublier()
     return {"ok": True}
 
 
@@ -621,7 +642,9 @@ def annuler_envoi(jid: int):
     """Retire de l'album et du tag, puis met à la corbeille d'Immich (30 jours), les seules photos de cet envoi."""
     exiger_ecriture("Immich")
     try:
-        return ETAT["envoyeur"].annuler(jid)
+        r = ETAT["envoyeur"].annuler(jid)
+        A_TRAITER.oublier()
+        return r
     except ErreurEnvoi as e:
         raise HTTPException(409, str(e))
 
@@ -631,6 +654,7 @@ def retirer_prise(pid: str):
     """Retire une prise pas encore envoyée (ratée, en double). N'écrit rien dans Immich."""
     if not ETAT["attente"].retirer(pid):
         raise HTTPException(404, "Prise introuvable ou déjà envoyée.")
+    A_TRAITER.oublier()
     return {"ok": True}
 
 
