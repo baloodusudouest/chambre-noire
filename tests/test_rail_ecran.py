@@ -21,8 +21,9 @@ def test_rail_et_ouverture(adresse, largeur, hauteur):  # noqa: F811
         page.wait_for_selector("h1:has-text('À traiter')")                 # écran d'ouverture
         noms = page.locator("nav[aria-label='Sections'] a").evaluate_all("l => l.map(a => a.getAttribute('aria-label'))")
         assert noms == ["À traiter", "Numériser", "Dater", "Connexion", "Réglages"]    # Migrer : module pas encore actif
-        assert page.locator("section[aria-label='Chemin des photos'] a").count() == 2
-        assert page.locator("text=1 · Numériser").count() == 1 and page.locator("text=2b · Dater les scans").count() == 1
+        assert page.locator("section[aria-label='Chemin des photos'] a").count() == 3     # 1.0.0-dev.3 : + 2a
+        for etape in ("1 · Numériser", "2a · Dater la Pellicule", "2b · Dater les scans"):
+            assert page.locator(f"text={etape}").count() == 1
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")   # aucun débordement
         page.goto(adresse + "/?essai#/scanner")                               # ancien lien
         page.wait_for_selector("h1:has-text('Numériser')")

@@ -19,6 +19,9 @@ version, à retirer en 0.10.0.
 sa propre base (`/data/dater-scans/millesime.db`, reprise une fois de Millésime), adresses de l'écran sous
 /api/dater-scans/, adresses du PC (/api/calcul/…) et de carnet (/api/etat) gardées. Fiche Millésime retirée de
 Connexion (le lien est interne) ; fiches PC de calcul, carnet et Sillage ajoutées.
+1.0.0-dev.3 (tranche 3, 17/12/2026) : module Dater › Pellicule (ancienne Éphéméride 3.5.0) dans `app/pellicule/`,
+état JSON d'Éphéméride gardé tel quel dans /data/dater-pellicule (repris une fois), adresses sous
+/api/dater-pellicule/, verrou par dossier commun (`app/verrous.py`), fiche « Dossier des photos ».
 """
 from __future__ import annotations
 
@@ -48,6 +51,9 @@ from .scans import routes as scans
 from .scans.config import depuis_chambre_noire as config_scans
 from .scans.reprise import reprendre as reprendre_millesime
 from .scans.service import Millesime
+from .pellicule import reglages as pellicule_reglages
+from .pellicule import routes as pellicule
+from .pellicule.reprise import reprendre as reprendre_ephemeride
 import threading
 
 log = logging.getLogger("chambre-noire")
@@ -103,6 +109,8 @@ async def cycle(app: FastAPI):
     ETAT["rendeur"] = Rendeur(ETAT["attente"])
     ETAT["rendeur"].demarrer()
     stop = threading.Event()
+    if modules.est_actif("dater_pellicule"):
+        demarrer_pellicule(cfg)
     bases = [cfg.data / "chambre-noire.db"]
     if modules.est_actif("dater_scans"):
         demarrer_scans(cfg, stop)
@@ -119,6 +127,21 @@ async def cycle(app: FastAPI):
         ETAT["rendeur"].arreter()
         for tache in taches:
             tache.cancel()
+
+
+def demarrer_pellicule(cfg: Config) -> None:
+    """1.0.0 (tranche 3) : module Dater › Pellicule. Au premier démarrage, reprise de l'état d'Éphéméride (copie,
+    comptes contrôlés, ligne au journal) ; puis réglages, état relu, lecture seule de l'appli."""
+    try:
+        repris = reprendre_ephemeride(pellicule_reglages.dossier_du_module(cfg.data), ETAT.get("import_ephemeride"))
+    except Exception as ex:   # noqa: BLE001 — fichier illisible (root), comptes différents : module vide, dit au journal
+        log.error("Reprise d'Éphéméride impossible : %s", ex)
+        ETAT["attente"].noter("", "reprise_ephemeride", {"erreur": str(ex)[:300]}, module="dater_pellicule")
+        repris = None
+    if repris:
+        ETAT["attente"].noter("", "reprise_ephemeride", repris, module="dater_pellicule")
+    pellicule_reglages.configurer(cfg.data, cfg.lecture_seule, cfg.origine_lecture_seule or "appli")
+    pellicule.demarrer(lambda: A_TRAITER.oublier())
 
 
 def noms_pour_scans() -> dict:
@@ -192,6 +215,8 @@ app = FastAPI(title=APPLI, version=__version__, lifespan=cycle, docs_url=None, r
 @app.middleware("http")
 async def garde(request: Request, appel):
     chemin = request.url.path
+    if chemin.startswith(pellicule.PREFIXE + "/") and not modules.est_actif("dater_pellicule"):
+        return JSONResponse({"detail": "Adresse inconnue."}, status_code=404)
     if scans.a_jeton(chemin):
         # 1.0.0 : client du PC (/api/calcul/…, jeton CHAMBRE_NOIRE_JETON_PC) et carnet (/api/etat, MAISON_JETON)
         refus = scans.porte(chemin, request)
@@ -231,6 +256,7 @@ async def _lecture_seule(_: Request, exc: LectureSeule):
 
 
 scans.installer_erreurs(app)      # 1.0.0 : erreurs du module Dater › Scans (400, 409 lecture seule, 502 Immich)
+pellicule.installer_erreurs(app)  # 1.0.0 : Dater › Pellicule (409 lecture seule, refus d'Éphéméride, dossier occupé)
 
 
 # ================================================================ public
@@ -244,6 +270,7 @@ def sante(request: Request):
             "en_attente": ETAT["attente"].en_attente(), "envoyees": ETAT["attente"].envoyees(),
             "a_rendre": len(ETAT["attente"].a_rendre()),          # 0.11.0 : photos que le NAS doit encore préparer
             **_nombres_scans(),                                    # 1.0.0 : scans_a_traiter, recues_invites
+            **(pellicule.nombres_sante() if modules.est_actif("dater_pellicule") else {}),   # pellicule_a_traiter, _en_cours
             **maison.sante(request, jeton_commun=maison.jetons(),
                            session_ok=ETAT["sessions"].connecte(request.cookies))}
 
@@ -467,6 +494,8 @@ SERVICES.ajouter(
 # 1.0.0 (tranche 2) : plus de fiche Millésime (Dater › Scans est dans l'appli) ; fiches du module à la place.
 if modules.est_actif("dater_scans"):
     scans.ajouter_fiches(SERVICES)
+if modules.est_actif("dater_pellicule"):
+    pellicule.ajouter_fiches(SERVICES)      # 1.0.0 (tranche 3) : « Dossier des photos »
 # Monté APRÈS la garde : le dernier middleware ajouté passe en premier.
 maison.monter_services(app, SERVICES, lambda r: "sessions" in ETAT and ETAT["sessions"].connecte(r.cookies))
 
@@ -484,6 +513,8 @@ def _tuiles_a_traiter() -> list[dict]:
     a_dater = sum(1 for s in sections if s["statut"] not in ("incomplete", "envoi"))
     tuiles = [{"id": "a-dater", "nom": "Sections à dater", "nombre": a_dater},
               {"id": "envoi-incomplet", "nom": "Envois incomplets", "nombre": incompletes}]
+    if modules.est_actif("dater_pellicule") and pellicule_reglages.USAGE is not None:
+        tuiles += pellicule.tuiles_a_traiter()   # 1.0.0 : Dater › Pellicule (ids « pellicule-… »)
     if scans.pret():
         tuiles += scans.tuiles_a_traiter()       # 1.0.0 : Dater › Scans (ids « scans-… »)
     return tuiles
@@ -497,12 +528,13 @@ async def _oublier_a_traiter_scans(request: Request, appel):
     """1.0.0 : un geste réussi de Dater › Scans (ou un résultat du PC) peut changer l'« À traiter » : l'Anneau relit."""
     r = await appel(request)
     if (request.method in ("POST", "PUT", "PATCH", "DELETE") and r.status_code < 400
-            and request.url.path.startswith((scans.PREFIXE + "/", "/api/calcul/"))):
+            and request.url.path.startswith((scans.PREFIXE + "/", "/api/calcul/", pellicule.PREFIXE + "/"))):
         A_TRAITER.oublier()
     return r
 
 
 app.include_router(scans.ecran)          # 1.0.0 : /api/dater-scans/… (session)
+app.include_router(pellicule.ecran)      # 1.0.0 : /api/dater-pellicule/… (session)
 app.include_router(scans.programmes)     # 1.0.0 : /api/calcul/… (PC) et /api/etat (carnet), portes à jeton
 
 
@@ -657,12 +689,15 @@ def changer_reglages(corps=Body(...)):
 # 1.0.0 (tranche 2) : les réglages d'usage de Dater › Scans voyagent dans la même sauvegarde, préfixés « scans_ »
 # (scans_tag_prefixe, scans_synchro_minutes, scans_album_non_datees, scans_modele_album, scans_libelles).
 PREFIXE_SCANS = "scans_"
+PREFIXE_PELLICULE = "pellicule_"         # 1.0.0 (tranche 3) : pellicule_sous_dossier, pellicule_tolerance_jours
 
 
 def reglages_sauves() -> dict:
     r = dict(reglages_actuels())
     if scans.pret():
         r.update({PREFIXE_SCANS + k: v for k, v in scans.m().reglages().items()})
+    if modules.est_actif("dater_pellicule") and pellicule_reglages.USAGE is not None:
+        r.update({PREFIXE_PELLICULE + k: v for k, v in pellicule_reglages.USAGE.tout().items()})
     return r
 
 
@@ -717,11 +752,20 @@ def restaurer(corps=Body(...)):
     sauve = _demander_anneau(le)
     diffs = maison.differences(reglages_sauves(), sauve["reglages"], EXCLUS_SAUVEGARDE)
     des_scans = {d["cle"][len(PREFIXE_SCANS):]: d["sauve"] for d in diffs if d["cle"].startswith(PREFIXE_SCANS)}
-    propres = valider_reglages({d["cle"]: d["sauve"] for d in diffs if not d["cle"].startswith(PREFIXE_SCANS)})
+    de_pellicule = {d["cle"][len(PREFIXE_PELLICULE):]: d["sauve"] for d in diffs if d["cle"].startswith(PREFIXE_PELLICULE)}
+    propres = valider_reglages({d["cle"]: d["sauve"] for d in diffs
+                                if not d["cle"].startswith((PREFIXE_SCANS, PREFIXE_PELLICULE))})
+    try:
+        pellicule_reglages.verifier(de_pellicule)   # tout est vérifié avant la première écriture
+    except ValueError as exc:
+        raise HTTPException(400, f"Sauvegarde du {le} inutilisable : {exc}") from None
     if des_scans and scans.pret():
         scans.m().changer_reglages(des_scans)       # vérifie tout avant d'écrire ; refus : 400, rien n'est changé
+    if de_pellicule:
+        pellicule.changer_reglages_verifies(de_pellicule, f"Restauré depuis la sauvegarde du {le}")
     reglages = appliquer_reglages(propres)
-    appliques = sorted(propres) + sorted(PREFIXE_SCANS + k for k in des_scans) if scans.pret() else sorted(propres)
+    appliques = (sorted(propres) + (sorted(PREFIXE_SCANS + k for k in des_scans) if scans.pret() else [])
+                 + sorted(PREFIXE_PELLICULE + k for k in de_pellicule))
     if appliques:
         ETAT["attente"].noter("", "restauration", {"le": le, "cles": appliques})
     return {"le": le, "appliques": appliques, "reglages": reglages}

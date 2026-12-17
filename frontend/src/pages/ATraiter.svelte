@@ -12,6 +12,7 @@
   import Section from './Section.svelte'
   import AllerALaTuile from '$lib/services/AllerALaTuile.svelte'   // contrat 4 : « #/a-traiter?tuile=<id> »
   import TuilesScans from '../scans/TuilesScans.svelte'              // 1.0.0 (tranche 2) : Dater › Scans
+  import TuilesPellicule from '../pellicule/TuilesPellicule.svelte'  // 1.0.0 (tranche 3) : Dater › Pellicule
 
   let { ondeconnecte, session } = $props()
   let file = $state({ surIphone: 0, refusees: 0, envoi: false, erreur: '' })
@@ -49,12 +50,16 @@
   // 1.0.0 : nombre de chaque étape du chemin des photos (un module actif = une étape)
   const aDater = $derived((sections ?? []).filter((s) => s.statut !== 'incomplete' && s.statut !== 'envoi').length)
   let scansNombre = $state(null)
+  let pelliculeNombre = $state(null)
   const scansActif = $derived((session?.modules ?? []).some((m) => m.id === 'dater_scans'))
+  const pelliculeActif = $derived((session?.modules ?? []).some((m) => m.id === 'dater_pellicule'))
   const DETAILS = { numeriser: 'prises sur l’iPhone et sections à dater',
+                    dater_pellicule: 'photos de la Pellicule dont la date est à revoir',
                     dater_scans: 'scans à dater, à trancher, visages à nommer ou à vérifier, reçues des invités' }
   const etapes = $derived((session?.modules ?? []).map((m) => ({
     ...m,
-    nombre: m.id === 'numeriser' ? (file.surIphone - file.refusees) + aDater : m.id === 'dater_scans' ? scansNombre : null,
+    nombre: m.id === 'numeriser' ? (file.surIphone - file.refusees) + aDater : m.id === 'dater_scans' ? scansNombre
+      : m.id === 'dater_pellicule' ? pelliculeNombre : null,
     detail: DETAILS[m.id] ?? '',
   })))
 
@@ -81,7 +86,7 @@
   </section>
 {/if}
 
-{#if scansActif}<h2 class="mb-3 text-lg font-semibold">Numériser</h2>{/if}
+{#if scansActif || pelliculeActif}<h2 class="mb-3 text-lg font-semibold">Numériser</h2>{/if}
 <div class="grid grid-cols-2 gap-3 md:grid-cols-4" role="list" aria-label="À traiter">
   <button type="button" role="listitem" aria-pressed={choisi === 'iphone'} onclick={() => ouvrir('iphone')}
           class="flex min-h-28 flex-col gap-1 rounded-2xl border bg-card p-4 text-left transition-colors hover:border-primary aria-pressed:border-primary">
@@ -142,4 +147,5 @@
 {/if}
 {#if message}<p class="mt-3 text-sm text-destructive" role="alert">{message}</p>{/if}
 
+{#if pelliculeActif}<TuilesPellicule onlu={(n) => (pelliculeNombre = n)} />{/if}
 {#if scansActif}<TuilesScans onlu={(n) => (scansNombre = n)} />{/if}

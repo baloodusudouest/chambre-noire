@@ -34,6 +34,8 @@ PERMISSIONS_UTILES = {
     "person.create": "Dater › Scans : nouvelle personne pour un visage retiré",
     "person.update": "Dater › Scans : nommer un groupe de visages",
     "person.merge": "Dater › Scans : fusionner deux groupes de visages",
+    # 1.0.0 (tranche 3) : Dater › Pellicule (README d'Éphéméride : asset.read, asset.view, asset.statistics)
+    "asset.statistics": "Dater › Pellicule : nombre de photos (estimation de la lecture de l'index)",
 }
 # Le lancement du rangement a changé de nom selon les versions : l'une des deux suffit.
 PERMISSIONS_RANGEMENT = ("queue.update", "job.create")

@@ -25,8 +25,9 @@ def test_acces_cle_de_l_anneau_seule(tmp_path, monkeypatch):
         assert r.status_code == 200
         assert r.json()["lien"] == "#/a-traiter"
         ids = [t["id"] for t in r.json()["tuiles"]]
-        # 1.0.0 : les tuiles de Dater › Scans suivent (ids « scans-… »)
-        assert ids == ["a-dater", "envoi-incomplet", "scans-dater", "scans-datables", "scans-trancher", "scans-nommer",
+        # 1.0.0 : les tuiles de Dater › Pellicule (ids « pellicule-… ») puis de Dater › Scans (« scans-… ») suivent
+        assert ids == ["a-dater", "envoi-incomplet", "pellicule-ecart", "pellicule-sans-date", "pellicule-a-trancher",
+                       "pellicule-extension", "pellicule-abime", "scans-dater", "scans-datables", "scans-trancher", "scans-nommer",
                        "scans-verifier", "scans-recues"]
         assert nombres(r) == {i: 0 for i in ids}
         connecter(c)                                   # une session ouvre aussi la lecture
@@ -47,10 +48,10 @@ def test_nombres_egaux_a_ceux_de_l_ecran(tmp_path, monkeypatch):
         attendu = {"a-dater": sum(s["statut"] not in ("incomplete", "envoi") for s in sections),
                    "envoi-incomplet": sum(s["statut"] == "incomplete" for s in sections)}
         main.A_TRAITER.oublier()
-        cn = {k: v for k, v in nombres(lire(c)).items() if not k.startswith("scans-")}    # 1.0.0 : tuiles de Numériser
+        cn = {k: v for k, v in nombres(lire(c)).items() if not k.startswith(("scans-", "pellicule-"))}   # Numériser
         assert cn == attendu == {"a-dater": 2, "envoi-incomplet": 1}
         for t in lire(c).json()["tuiles"]:                              # libellés génériques (Numériser)
-            if not t["id"].startswith("scans-"):
+            if not t["id"].startswith(("scans-", "pellicule-")):
                 assert t["nom"] in ("Sections à dater", "Envois incomplets")
 
 

@@ -6,6 +6,7 @@
   // 1.0.0-dev.2 (tranche 2) : Dater › Scans (ancien Millésime) sous « Dater » ; ses files (#/dater, #/trancher,
   // #/datables, #/nommer[/id], #/verifier, #/recues) allument l'entrée Dater. Les liens de Millésime sans « / »
   // (#dater, #connexion/pc) sont compris aussi. Dans À dater et À trancher, sur iPhone, la pilule s'efface.
+  // 1.0.0-dev.3 (tranche 3) : Dater › Pellicule (ancienne Éphéméride) : #/pellicule[?tuile=…], #/pellicule-corrigees.
   import { onMount } from 'svelte'
   import { fly } from 'svelte/transition'
   import Camera from '@lucide/svelte/icons/camera'
@@ -23,6 +24,7 @@
   import Reglages from './pages/Reglages.svelte'
   import EcranDater from './scans/EcranDater.svelte'
   import { session as sessionScans, suivrePc } from './scans/lib/api.svelte.js'
+  import { ecran as ecranPellicule } from './pellicule/lib/etat.svelte.js'
 
   // Toutes les entrées possibles ; `module` : présente seulement si ce module est actif.
   const TOUS = [
@@ -35,7 +37,9 @@
   ]
   const ALIAS = { scanner: 'numeriser' }
   // Files de Dater › Scans : elles appartiennent à l'entrée « Dater » du rail
-  const FILES_DATER = ['dater', 'trancher', 'datables', 'nommer', 'verifier', 'recues']
+  const FILES_SCANS = ['dater', 'trancher', 'datables', 'nommer', 'verifier', 'recues']
+  const FILES_PELLICULE = ['pellicule', 'pellicule-corrigees']
+  const FILES_DATER = [...FILES_SCANS, ...FILES_PELLICULE]
 
   let connecte = $state(null) // null : on ne sait pas encore
   let session = $state({ version: '', lecture_seule: false, origine_lecture_seule: '', libelle: '', album_non_datees: '', modules: [] })
@@ -53,7 +57,9 @@
     const brut = location.hash.replace(/^#\/?/, '').split('?')[0]
     const [tete, param] = brut.split('/')
     const p = ALIAS[tete] ?? tete
-    if (FILES_DATER.includes(p) && actifs.has('dater_scans')) return { page: p, param: param || null }
+    if (FILES_SCANS.includes(p) && actifs.has('dater_scans')) return { page: p, param: param || null }
+    if (FILES_PELLICULE.includes(p) && actifs.has('dater_pellicule')) return { page: p, param: null }
+    if (p === 'dater' && actifs.has('dater_pellicule')) return { page: 'pellicule', param: null }   // sans Scans
     return { page: TOUS.some((o) => o.page === p) ? p : 'a-traiter', param: null }
   }
 
@@ -80,6 +86,7 @@
 
   // Une réponse 401 dans Dater › Scans ramène à l'écran de connexion
   $effect(() => { if (sessionScans.connecte === false && connecte) connecte = false })
+  ecranPellicule.ondeconnecte = () => (connecte = false)
 
   // Geste de la fiche Immich (Connexion) : relire Immich pour Dater › Scans (ne fait que lire Immich)
   async function geste(service, g) {
@@ -140,7 +147,7 @@
           {#if page === 'numeriser'}
             <Scanner />
           {:else if FILES_DATER.includes(page)}
-            <EcranDater {page} param={route.param} />
+            <EcranDater {page} param={route.param} {actifs} />
           {:else if page === 'connexion'}
             <!-- lectureSeule={false} : le seul geste (Relire Immich) ne fait que lire Immich, comme dans Millésime -->
             <Services etiquette="Chambre noire" ongeste={geste} lectureSeule={false} ondeconnecte={() => (connecte = false)} />

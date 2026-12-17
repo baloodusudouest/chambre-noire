@@ -127,7 +127,8 @@ def test_sauvegarde_jeton_requis_et_contenu(tmp_path, monkeypatch):
     # 1.0.0 : les réglages de Dater › Scans suivent, préfixés « scans_ » (base neuve : valeurs par défaut)
     assert j["reglages"] == {"libelle": "Numérisation Essai", "album_non_datees": "Sans date", "purge_jours": 30,
                              "scans_tag_prefixe": "", "scans_synchro_minutes": 60, "scans_album_non_datees": "",
-                             "scans_modele_album": "", "scans_libelles": []}
+                             "scans_modele_album": "", "scans_libelles": [],
+                             "pellicule_sous_dossier": "Pellicule", "pellicule_tolerance_jours": 1}
     texte = json.dumps(j)
     for interdit in ("millesime_vu", JETON, "mot-de-passe", "cle-de-test", "http://immich", "CHAMBRE_NOIRE_", str(tmp_path)):
         assert interdit not in texte

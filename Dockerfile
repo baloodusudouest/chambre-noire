@@ -19,8 +19,8 @@ LABEL org.opencontainers.image.title="chambre-noire" \
       org.opencontainers.image.description="Numérisation des tirages papier à l'iPhone vers Immich (FastAPI, Svelte 5, Tailwind 4)" \
       org.opencontainers.image.source="https://github.com/baloodusudouest/chambre-noire"
 
-# gosu : abandon des droits root ; tzdata : heure française
-RUN apt-get update && apt-get install -y --no-install-recommends gosu tzdata \
+# gosu : abandon des droits root ; tzdata : heure française ; exiftool et ffmpeg : Dater › Pellicule (1.0.0)
+RUN apt-get update && apt-get install -y --no-install-recommends gosu tzdata libimage-exiftool-perl ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=roues /wheels /wheels

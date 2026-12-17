@@ -55,7 +55,7 @@ def test_health_publique_sans_nom(tmp_path):
     assert r["ok"] and r["appli"] == "chambre-noire" and r["version"] == __version__
     # 1.0.0 : + scans_a_traiter et recues_invites (Dater › Scans), des nombres seulement
     assert set(r) == {"ok", "appli", "version", "en_attente", "envoyees", "a_rendre", "version_socle", "taches", "copie_base",
-                      "scans_a_traiter", "recues_invites"}
+                      "scans_a_traiter", "recues_invites", "pellicule_a_traiter", "pellicule_en_cours"}
 
 
 def test_api_fermee_sans_session(tmp_path):

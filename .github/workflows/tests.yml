@@ -15,6 +15,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # 1.0.0 (tranche 3) : Dater › Pellicule exige exiftool et ffmpeg (porte 2 : sans eux, les tests échouent)
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libimage-exiftool-perl ffmpeg
       - run: pip install -r requirements-dev.txt
       - run: python -m pytest -q
 

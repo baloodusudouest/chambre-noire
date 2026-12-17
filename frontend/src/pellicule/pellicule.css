@@ -1,0 +1,20 @@
+/* Dater › Pellicule (ancienne Éphéméride 3.5.0) dans Chambre noire 1.0.0 (tranche 3, 17/12/2026).
+   Les écrans d'Éphéméride sont sur le même socle que Chambre noire (shadcn, mêmes jetons) : la couleur de l'appli
+   (bleu ardoise) devient le cyan de Chambre noire d'elle-même. Ici seulement les classes propres à Éphéméride,
+   limitées à `.pellicule` (le conteneur des écrans du module). */
+:root {
+  --ecart: #e39a4b;      /* écart de date */
+  --sans: #ef7b72;       /* sans date, échecs */
+}
+@layer components {
+  .pellicule { overflow-wrap: anywhere; }   /* un long chemin ne doit jamais élargir la page sur iPhone */
+  .pellicule .tag { display: inline-block; border-radius: 0.35rem; padding: 0 0.4rem; font-size: 0.75rem; font-weight: 600; color: var(--background); }
+  .pellicule .t-ecart { background: var(--ecart); }
+  .pellicule .t-sans { background: var(--sans); }
+  .pellicule .t-abime { background: var(--muted-foreground); }
+  .pellicule .t-trancher { background: var(--app); }
+  .pellicule .t-ok { background: var(--valide); }
+  .pellicule .champ { border: 1px solid var(--input); border-radius: 0.5rem; background: var(--background); color: var(--foreground); padding: 0.3rem 0.5rem; }
+  .pellicule .ko { color: var(--sans); }
+  .pellicule .attention { color: var(--ecart); }
+}

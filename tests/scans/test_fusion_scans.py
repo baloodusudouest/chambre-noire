@@ -154,7 +154,7 @@ def test_connexion_a_traiter_et_sante(tmp_path, monkeypatch, immich):
         c.post("/api/dater-scans/synchroniser")
         calculer(c, E)
         fiches = {s["id"]: s for s in c.get("/api/maison/services").json()["services"]}
-        assert list(fiches) == ["immich", "immich-ml", "pc-calcul", "carnet", "sillage"]
+        assert list(fiches) == ["immich", "immich-ml", "pc-calcul", "carnet", "sillage", "dossier-photos"]
         assert fiches["immich"]["gestes"] and fiches["immich"]["gestes"][0]["id"] == "synchroniser"
         assert fiches["pc-calcul"]["etat"] != "pas_relie"
         guide = c.post("/api/maison/services/pc-calcul/verifier").json()["guide"]

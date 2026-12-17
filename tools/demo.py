@@ -5,6 +5,8 @@ DEMO_PERMISSIONS=manque : la clé n'a pas queue.update (voyant orange dans Conne
 0.7.0 : faux Anneau pour « Restaurer les réglages » (deux sauvegardes inventées).
 1.0.0-dev.2 (tranche 2) : Dater › Scans contre le faux Immich de Millésime (serveur local, personnes inventées),
 relu puis calculé au démarrage (faux PC : âge vrai + biais + bruit). Le fichier « pret » de DEMO_PRET dit quand.
+1.0.0-dev.3 (tranche 3) : Dater › Pellicule sur une petite Pellicule inventée (dossier temporaire, dates posées par
+exiftool), analysée au démarrage.
 """
 from __future__ import annotations
 
@@ -18,6 +20,10 @@ from pathlib import Path
 
 import httpx
 import uvicorn
+
+# Dater › Pellicule lit le dossier des photos à l'import : posé avant d'importer l'appli
+PHOTOS = Path(tempfile.mkdtemp()) / "photos"
+os.environ["CHAMBRE_NOIRE_PHOTOS"] = str(PHOTOS)
 
 from app import config as config_mod
 from app import main
@@ -59,6 +65,32 @@ main.ETAT["synchro_auto"] = False
 main.ETAT["import_millesime"] = Path(tempfile.mkdtemp()) / "pas-de-millesime"
 
 
+def preparer_pellicule() -> None:
+    """Une petite Pellicule inventée : une photo en écart de date, une sans date, une à trancher, une juste."""
+    import shutil
+    import subprocess
+    from PIL import Image
+    from app.pellicule import analyse, reglages
+    if not shutil.which("exiftool"):
+        return
+    photos = [("2019/2019-07-14 Mariage inventé", "a.jpg", "2010:01:01 10:00:00"),
+              ("2019/2019-07-14 Mariage inventé", "b.jpg", "2019:07:14 15:00:00"),
+              ("2019/2019-07-14 Mariage inventé", "c.jpg", None),
+              ("2008/2008 - Vacances inventées", "2008-08-10-014136052.jpg", "2022:12:24 14:42:39"),
+              ("2011/2011-05 Printemps inventé", "IMG_20110502_101010.jpg", None)]
+    for dossier, nom, date in photos:
+        d = PHOTOS / "Pellicule" / dossier
+        d.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (60, 40), "steelblue").save(d / nom)
+        if date:
+            subprocess.run(["exiftool", "-q", "-overwrite_original", f"-DateTimeOriginal={date}", str(d / nom)], check=True)
+    for _ in range(300):
+        if reglages.USAGE is not None:
+            break
+        time.sleep(0.1)
+    analyse.scan_worker("tout")
+
+
 def preparer_scans() -> None:
     """Relecture et calcul des scans de démonstration, dès que le module est prêt."""
     for _ in range(300):
@@ -85,5 +117,8 @@ def preparer_scans() -> None:
 
 
 if __name__ == "__main__":
-    threading.Thread(target=preparer_scans, daemon=True).start()
+    def preparer() -> None:
+        preparer_pellicule()
+        preparer_scans()
+    threading.Thread(target=preparer, daemon=True).start()
     uvicorn.run(main.app, host="127.0.0.1", port=int(os.environ.get("DEMO_PORT", "8100")), log_level="warning")

@@ -12,7 +12,7 @@ from tests.test_api import connecter
 
 RACINE = Path(__file__).resolve().parent.parent
 CLE = "cle-anneau-de-test-1234567890"
-IDS = ["immich", "immich-ml", "pc-calcul", "carnet", "sillage"]     # 1.0.0 : plus de fiche Millésime (lien interne)
+IDS = ["immich", "immich-ml", "pc-calcul", "carnet", "sillage", "dossier-photos"]     # 1.0.0 : plus de fiche Millésime (lien interne)
 CHAMPS = {"id", "nom", "genre", "cible", "etat", "lit", "ecrit", "reglage", "detail", "verifie_le", "guide",
           "derniere_ecriture", "gestes"}
 

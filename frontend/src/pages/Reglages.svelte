@@ -9,6 +9,7 @@
   // 1.0.0 (tranche 2) : Dater › Scans (ancien Millésime) a sa partie de Réglages et ses lignes dans le journal commun
   import ReglagesScans from '../scans/ReglagesScans.svelte'
   import { ACTIONS_REGLAGE, apercu as apercuScan, libelleJournal } from '../scans/lib/api.svelte.js'
+  import ReglagesPellicule from '../pellicule/ReglagesPellicule.svelte'   // 1.0.0 (tranche 3)
   let { session, deconnecter, relire } = $props()
   let libelle = $state(session.libelle || '')
   let albumNd = $state(session.album_non_datees || '')
@@ -42,19 +43,22 @@
   let message = $state('')
   let confirmer = $state(null)
   const scansActif = $derived((session.modules ?? []).some((m) => m.id === 'dater_scans'))
+  const pelliculeActif = $derived((session.modules ?? []).some((m) => m.id === 'dater_pellicule'))
 
   const date = (iso) => new Date(iso).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })
   // 1.0.0 : un seul journal à l'écran. Chaque module garde le sien (Numériser dans la base de l'appli, Dater › Scans
   // dans sa base reprise de Millésime) ; ils sont réunis ici, du plus récent au plus ancien, et Annuler va au bon module.
   async function lire() {
     try {
-      const [cn, sc] = await Promise.all([
+      const [cn, sc, pe] = await Promise.all([
         api.get('/api/journal').then((r) => r.journal),
         scansActif ? api.get('/api/dater-scans/journal').catch(() => []) : Promise.resolve([]),
+        pelliculeActif ? api.get('/api/dater-pellicule/journal').catch(() => []) : Promise.resolve([]),
       ])
       journal = [
         ...cn.map((e) => ({ ...e, cle: 'n' + e.id, origine: 'numeriser' })),
         ...sc.map((j) => ({ ...j, cle: 's' + j.id, origine: 'dater_scans', quand: j.le })),
+        ...pe.map((j) => ({ ...j, cle: 'p' + j.id, origine: 'dater_pellicule' })),
       ].sort((a, b) => new Date(b.quand) - new Date(a.quand))
     } catch (err) { message = err.message }
   }
@@ -81,7 +85,8 @@
   const NOMS_REGLAGES = { libelle: 'Libellé des albums et des tags', album_non_datees: 'Album des photos non datées', purge_jours: 'Purge de la zone d’attente (jours)',
     scans_tag_prefixe: 'Dater › Scans : libellé des numérisations', scans_synchro_minutes: 'Dater › Scans : relecture d’Immich (minutes)',
     scans_album_non_datees: 'Dater › Scans : album des non datés', scans_modele_album: 'Dater › Scans : album par année',
-    scans_libelles: 'Dater › Scans : libellés suivis' }
+    scans_libelles: 'Dater › Scans : libellés suivis',
+    pellicule_sous_dossier: 'Dater › Pellicule : dossier analysé', pellicule_tolerance_jours: 'Dater › Pellicule : tolérance (jours)' }
   const valeur = (v) => (v === '' || v === null || v === undefined ? '(vide)' : String(v))
   let dates = $state(null)
   let choix = $state('')
@@ -116,6 +121,9 @@
     confirmerRestaurer = false
   }
   const jour = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR', { dateStyle: 'long' })
+  const ligneJournalPellicule = (e) => e.source === 'réglages' ? e.message
+    : e.source === 'dossier' ? `Dossier renommé${e.statut !== 'ok' ? ' (échec)' : ''}`
+    : `${e.nom} : ${e.avant || 'sans date'} → ${e.apres}${e.statut !== 'ok' ? ` (${e.statut}${e.message ? ' : ' + e.message : ''})` : ''}`
   const ligneJournal = (e) => e.action === 'restauration'
     ? `Réglages restaurés (sauvegarde du ${jour(e.details.le)})`
     : e.action === 'recadrage'
@@ -123,7 +131,10 @@
       : e.action === 'reprise_millesime'
         ? (e.details.erreur ? `Reprise de Millésime impossible : ${e.details.erreur}`
           : `Reprise de Millésime : ${e.details.scans} scans, ${e.details.visages} visages, ${e.details.journal} lignes de journal`)
-        : `Réglage repris de la stack : ${NOMS_REGLAGES[e.details.cle] || e.details.cle}`
+        : e.action === 'reprise_ephemeride'
+          ? (e.details.erreur ? `Reprise d’Éphéméride impossible : ${e.details.erreur}`
+            : `Reprise d’Éphéméride : ${e.details.photos} photos analysées, ${e.details.corrigees} corrigées, ${e.details.journal} lignes de journal`)
+          : `Réglage repris de la stack : ${NOMS_REGLAGES[e.details.cle] || e.details.cle}`
   // ---- 0.10.2 : journal de l'iPhone (caméra, préparation des prises), gardé sur l'appareil
   let journalIphone = $state([])
   let messageIphone = $state('')
@@ -149,7 +160,15 @@
   {:else if journal}
     <ul class="mt-3 grid gap-3">
       {#each journal as e (e.cle)}
-        {#if e.origine === 'dater_scans'}
+        {#if e.origine === 'dater_pellicule'}
+          <!-- Porte 2 : pas d'Annuler sur les dates de fichiers ; la copie d'avant reste dans originaux-avant-date -->
+          <li class="border-t pt-3 text-sm first:border-t-0 first:pt-0">
+            <span class="min-w-0 break-words">
+              <span class="text-xs text-muted-foreground">Dater › Pellicule · </span>{ligneJournalPellicule(e)}
+              <br /><span class="text-muted-foreground">{date(e.quand)}</span>
+            </span>
+          </li>
+        {:else if e.origine === 'dater_scans'}
           <li class="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm first:border-t-0 first:pt-0" class:opacity-60={e.annule_le}>
             <span class="flex min-w-0 items-center gap-3">
               {#if e.action === 'valider' || e.action === 'plusieurs'}
@@ -237,6 +256,7 @@
   </div>
 </section>
 
+{#if pelliculeActif}<ReglagesPellicule change={lire} />{/if}
 {#if scansActif}<ReglagesScans change={lire} />{/if}
 
 <section class="mt-4 rounded-2xl border bg-card p-5" aria-label="Zone d’attente">

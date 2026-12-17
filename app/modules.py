@@ -23,7 +23,7 @@ class Module:
 # Ordre = chemin d'une photo, du tirage papier ou de la Pellicule jusqu'au stockage d'Immich.
 MODULES: tuple[Module, ...] = (
     Module("numeriser", "Numériser", "numeriser", "1 · Numériser", True),
-    Module("dater_pellicule", "Dater › Pellicule", "dater", "2a · Dater la Pellicule", False),   # tranche 3
+    Module("dater_pellicule", "Dater › Pellicule", "dater", "2a · Dater la Pellicule", True),    # tranche 3 (1.0.0-dev.3)
     Module("dater_scans", "Dater › Scans", "dater", "2b · Dater les scans", True),             # tranche 2 (1.0.0-dev.2)
     Module("migrer", "Migrer", "migrer", "3 · Migrer", False),                                  # tranche 4
 )

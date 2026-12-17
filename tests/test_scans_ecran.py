@@ -86,7 +86,7 @@ def test_files_de_dater(page, file, titre):
         page.get_by_role("heading", name=titre, exact=True).first.wait_for()
     else:            # À trancher : écran du geste répété, sans titre (comme À dater)
         page.get_by_role("button", name=VALIDER).or_(page.get_by_text("Rien à trancher")).first.wait_for()
-    assert page.locator(f"nav[aria-label='Files de Dater › Scans'] a[aria-current='page']").count() == 1
+    assert page.locator("nav[aria-label='Files de Dater'] a[aria-current='page']").count() == 1
     sans_debordement(page)
 
 
@@ -127,8 +127,8 @@ def test_connexion_et_reglages(page):
     services = page.locator("ul[aria-label='Services'] button[aria-expanded]")
     services.first.wait_for()
     noms = [n.split("\n")[0].strip() for n in services.all_inner_texts()]
-    assert noms == ["Immich", "Visages d’Immich", "PC de calcul", "carnet", "Sillage"] or \
-        noms == ["Immich", "Visages d'Immich", "PC de calcul", "carnet", "Sillage"], noms
+    assert [n.replace("’", "'") for n in noms] == ["Immich", "Visages d'Immich", "PC de calcul", "carnet", "Sillage",
+                                                    "Dossier des photos"], noms
     services.filter(has_text="Immich").first.click()
     fiche = page.locator("#fiche-ouverte")
     fiche.get_by_role("heading", name="Immich").wait_for()

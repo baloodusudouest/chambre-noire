@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 @import "shadcn-svelte/tailwind.css";
 @import "./scans/scans.css";      /* 1.0.0 : Dater › Scans (ancien Millésime) */
+@import "./pellicule/pellicule.css";  /* 1.0.0 : Dater › Pellicule (ancienne Éphéméride) */
 
 /* ─────────────────────────────────────────────────────────────────────────────
    Thème du socle : minimalisme chaleureux (neutres teintés, ceux de carnet), toujours sombre.
