@@ -128,7 +128,8 @@ def test_connexion_et_reglages(page):
     services.first.wait_for()
     noms = [n.split("\n")[0].strip() for n in services.all_inner_texts()]
     assert [n.replace("’", "'") for n in noms] == ["Immich", "Visages d'Immich", "PC de calcul", "carnet", "Sillage",
-                                                    "Dossier des photos"], noms
+                                                    "Dossier des photos", "Immich (clé de Migrer)", "Reconnaissance d'Immich (PC ou NAS)",
+                                                    "Encodeur du PC (vidéos)"], noms
     services.filter(has_text="Immich").first.click()
     fiche = page.locator("#fiche-ouverte")
     fiche.get_by_role("heading", name="Immich").wait_for()

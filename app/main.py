@@ -22,6 +22,9 @@ Connexion (le lien est interne) ; fiches PC de calcul, carnet et Sillage ajouté
 1.0.0-dev.3 (tranche 3, 17/12/2026) : module Dater › Pellicule (ancienne Éphéméride 3.5.0) dans `app/pellicule/`,
 état JSON d'Éphéméride gardé tel quel dans /data/dater-pellicule (repris une fois), adresses sous
 /api/dater-pellicule/, verrou par dossier commun (`app/verrous.py`), fiche « Dossier des photos ».
+1.0.0-dev.4 (tranche 4, 18/12/2026) : module Migrer (ancienne Transhumance 0.10.3) dans `app/migrer/`, sa propre base
+(/data/migrer/transhumance.db, reprise une fois), seconde clé Immich, adresses /api/migrer/ et /calcul/… (encodeur du
+PC, jeton CHAMBRE_NOIRE_JETON_PC), réglage « migrer_coupe » qui coupe le module.
 """
 from __future__ import annotations
 
@@ -54,6 +57,11 @@ from .scans.service import Millesime
 from .pellicule import reglages as pellicule_reglages
 from .pellicule import routes as pellicule
 from .pellicule.reprise import reprendre as reprendre_ephemeride
+from .migrer import routes as migrer
+from .migrer.base import Base as BaseMigrer
+from .migrer.config import depuis_chambre_noire as config_migrer
+from .migrer.passage import Transhumance
+from .migrer.reprise import reprendre as reprendre_transhumance
 import threading
 
 log = logging.getLogger("chambre-noire")
@@ -63,10 +71,10 @@ PUBLIQUES = ("/api/connexion", "/api/session")
 
 # ---------------------------------------------------------------- réglages d'usage (0.7.0, contrat de sauvegarde 1)
 # Gardés dans la table « reglage » de la base de l'appli (depuis 0.4.1) ; tous des textes.
-REGLAGES = ("libelle", "album_non_datees", "purge_jours")
+REGLAGES = ("libelle", "album_non_datees", "purge_jours", "migrer_coupe")
 # 0.7.6 (M33) : réglages sans ancienne variable, avec leur valeur de départ. « purge_jours » : les fichiers d'une prise
 # envoyée dans Immich sont effacés de la zone d'attente après ce nombre de jours (entier, 1 à 365).
-DEFAUTS = {"purge_jours": 30}
+DEFAUTS = {"purge_jours": 30, "migrer_coupe": "non"}   # 1.0.0 : « oui » coupe le module Migrer
 PURGE_MAX = 365
 PURGE_TOUTES = 6 * 3600                  # la purge passe au démarrage puis toutes les 6 heures
 # 0.8.0 (socle 0.9.0) : noms des tâches suivies dans maison.TACHES (lus par /health et la veille de l'Anneau)
@@ -111,10 +119,14 @@ async def cycle(app: FastAPI):
     stop = threading.Event()
     if modules.est_actif("dater_pellicule"):
         demarrer_pellicule(cfg)
+    if modules.est_actif("migrer"):
+        demarrer_migrer(cfg, stop)
     bases = [cfg.data / "chambre-noire.db"]
     if modules.est_actif("dater_scans"):
         demarrer_scans(cfg, stop)
         bases.append(scans.m().cfg.etat_dir / "millesime.db")   # 1.0.0 : base de Dater › Scans dans la même copie
+    if migrer.pret():
+        bases.append(migrer.t().cfg.data / "transhumance.db")   # 1.0.0 : base de Migrer
     taches = [asyncio.create_task(boucle_purge()),
               # 0.8.0 : copie cohérente des bases chaque nuit (heure de Paris), dans /data/copies
               asyncio.create_task(maison.planifier_copie(APPLI, bases, cfg.data / "copies", maison.HEURES_COPIE[APPLI]))]
@@ -142,6 +154,32 @@ def demarrer_pellicule(cfg: Config) -> None:
         ETAT["attente"].noter("", "reprise_ephemeride", repris, module="dater_pellicule")
     pellicule_reglages.configurer(cfg.data, cfg.lecture_seule, cfg.origine_lecture_seule or "appli")
     pellicule.demarrer(lambda: A_TRAITER.oublier())
+
+
+def migrer_coupe() -> bool:
+    return "attente" in ETAT and ETAT["attente"].reglage("migrer_coupe") == "oui"
+
+
+def demarrer_migrer(cfg: Config, stop: threading.Event) -> None:
+    """1.0.0 (tranche 4) : module Migrer. Au premier démarrage, reprise de la base de Transhumance ; puis la file
+    automatique et l'encodeur du NAS en fond (ils ne font rien quand le module est coupé)."""
+    cfg_m = ETAT.get("migrer_cfg") or config_migrer(cfg)
+    try:
+        repris = reprendre_transhumance(cfg_m.data, ETAT.get("import_transhumance"))
+    except Exception as ex:   # noqa: BLE001 — fichier illisible (root), comptes différents : module vide, dit au journal
+        log.error("Reprise de Transhumance impossible : %s", ex)
+        ETAT["attente"].noter("", "reprise_transhumance", {"erreur": str(ex)[:300]}, module="migrer")
+        repris = None
+    if repris:
+        ETAT["attente"].noter("", "reprise_transhumance", repris, module="migrer")
+    migrer.ETAT["t"] = ETAT.get("migrer_t") or Transhumance(cfg_m, BaseMigrer(cfg_m.data / "transhumance.db"),
+                                                            ETAT.get("migrer_transport"))
+    migrer.ETAT["coupe"] = migrer_coupe
+    migrer.declarer_taches()
+    if ETAT.get("boucle_auto", True):
+        threading.Thread(target=migrer.boucle_auto, args=(stop,), daemon=True, name="migrer-auto").start()
+    if ETAT.get("encodeur_nas", True):
+        threading.Thread(target=migrer.boucle_encodeur, args=(stop,), daemon=True, name="encodeur-nas").start()
 
 
 def noms_pour_scans() -> dict:
@@ -217,6 +255,11 @@ async def garde(request: Request, appel):
     chemin = request.url.path
     if chemin.startswith(pellicule.PREFIXE + "/") and not modules.est_actif("dater_pellicule"):
         return JSONResponse({"detail": "Adresse inconnue."}, status_code=404)
+    if chemin.startswith("/calcul/"):
+        # 1.0.0 (tranche 4) : encodeur du PC de Migrer (image de Transhumance gardée), jeton CHAMBRE_NOIRE_JETON_PC
+        refus = migrer.porte(request) if modules.est_actif("migrer") else JSONResponse({"detail": "Adresse inconnue."}, 404)
+        if refus is not None:
+            return refus
     if scans.a_jeton(chemin):
         # 1.0.0 : client du PC (/api/calcul/…, jeton CHAMBRE_NOIRE_JETON_PC) et carnet (/api/etat, MAISON_JETON)
         refus = scans.porte(chemin, request)
@@ -257,6 +300,7 @@ async def _lecture_seule(_: Request, exc: LectureSeule):
 
 scans.installer_erreurs(app)      # 1.0.0 : erreurs du module Dater › Scans (400, 409 lecture seule, 502 Immich)
 pellicule.installer_erreurs(app)  # 1.0.0 : Dater › Pellicule (409 lecture seule, refus d'Éphéméride, dossier occupé)
+migrer.installer_erreurs(app)     # 1.0.0 : Migrer (refus de Transhumance, 502 Immich, 409 module coupé)
 
 
 # ================================================================ public
@@ -271,6 +315,7 @@ def sante(request: Request):
             "a_rendre": len(ETAT["attente"].a_rendre()),          # 0.11.0 : photos que le NAS doit encore préparer
             **_nombres_scans(),                                    # 1.0.0 : scans_a_traiter, recues_invites
             **(pellicule.nombres_sante() if modules.est_actif("dater_pellicule") else {}),   # pellicule_a_traiter, _en_cours
+            **(migrer.nombres_sante() if migrer.pret() else {}),   # migrer_ecarts, migrer_en_cours, migrer_coupe
             **maison.sante(request, jeton_commun=maison.jetons(),
                            session_ok=ETAT["sessions"].connecte(request.cookies))}
 
@@ -317,6 +362,7 @@ def reglages_actuels() -> dict:
         sortie["purge_jours"] = int(sortie["purge_jours"])
     except ValueError:
         sortie["purge_jours"] = DEFAUTS["purge_jours"]
+    sortie["migrer_coupe"] = sortie.get("migrer_coupe") == "oui"
     return sortie
 
 
@@ -338,7 +384,7 @@ def session(request: Request):
     connecte = s.connecte(request.cookies)
     sortie = {"connecte": connecte, "version": __version__, "lecture_seule": ETAT["cfg"].lecture_seule,
               "origine_lecture_seule": _origine_lecture_seule(),
-              "modules": modules.pour_session()}   # 1.0.0 : modules actifs (rail, chemin des photos)
+              "modules": modules.pour_session({"migrer"} if migrer_coupe() else set())}   # 1.0.0 : modules actifs, non coupés
     if connecte:   # le libellé (nom d'album et de tag) n'est donné qu'une fois connecté
         libelle, nd = noms_actuels()
         sortie.update(libelle=libelle, album_non_datees=nd)
@@ -496,6 +542,8 @@ if modules.est_actif("dater_scans"):
     scans.ajouter_fiches(SERVICES)
 if modules.est_actif("dater_pellicule"):
     pellicule.ajouter_fiches(SERVICES)      # 1.0.0 (tranche 3) : « Dossier des photos »
+if modules.est_actif("migrer"):
+    migrer.ajouter_fiches(SERVICES)         # 1.0.0 (tranche 4) : clé de Migrer, reconnaissance, encodeur du PC
 # Monté APRÈS la garde : le dernier middleware ajouté passe en premier.
 maison.monter_services(app, SERVICES, lambda r: "sessions" in ETAT and ETAT["sessions"].connecte(r.cookies))
 
@@ -517,6 +565,8 @@ def _tuiles_a_traiter() -> list[dict]:
         tuiles += pellicule.tuiles_a_traiter()   # 1.0.0 : Dater › Pellicule (ids « pellicule-… »)
     if scans.pret():
         tuiles += scans.tuiles_a_traiter()       # 1.0.0 : Dater › Scans (ids « scans-… »)
+    if migrer.pret() and not migrer_coupe():
+        tuiles += migrer.tuiles_a_traiter()      # 1.0.0 : Migrer (ids « migrer-… »)
     return tuiles
 
 
@@ -528,13 +578,16 @@ async def _oublier_a_traiter_scans(request: Request, appel):
     """1.0.0 : un geste réussi de Dater › Scans (ou un résultat du PC) peut changer l'« À traiter » : l'Anneau relit."""
     r = await appel(request)
     if (request.method in ("POST", "PUT", "PATCH", "DELETE") and r.status_code < 400
-            and request.url.path.startswith((scans.PREFIXE + "/", "/api/calcul/", pellicule.PREFIXE + "/"))):
+            and request.url.path.startswith((scans.PREFIXE + "/", "/api/calcul/", pellicule.PREFIXE + "/",
+                                             migrer.PREFIXE + "/", "/calcul/"))):
         A_TRAITER.oublier()
     return r
 
 
 app.include_router(scans.ecran)          # 1.0.0 : /api/dater-scans/… (session)
 app.include_router(pellicule.ecran)      # 1.0.0 : /api/dater-pellicule/… (session)
+app.include_router(migrer.ecran)         # 1.0.0 : /api/migrer/… (session)
+app.include_router(migrer.pc)            # 1.0.0 : /calcul/… (encodeur du PC, jeton)
 app.include_router(scans.programmes)     # 1.0.0 : /api/calcul/… (PC) et /api/etat (carnet), portes à jeton
 
 
@@ -655,6 +708,11 @@ def valider_reglages(valeurs: dict) -> dict:
             raise HTTPException(400, "Libellé obligatoire (80 caractères au plus).")
         if "/" in libelle or "\\" in libelle:
             raise HTTPException(400, "Le libellé ne peut pas contenir « / » : il sépare les niveaux du tag.")
+    if "migrer_coupe" in valeurs:
+        v = valeurs["migrer_coupe"]
+        if v not in (True, False, "oui", "non"):
+            raise HTTPException(400, "Migrer coupé : oui ou non.")
+        propres["migrer_coupe"] = "oui" if v in (True, "oui") else "non"
     if "purge_jours" in valeurs:
         v = valeurs["purge_jours"]
         if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= PURGE_MAX:
@@ -690,6 +748,7 @@ def changer_reglages(corps=Body(...)):
 # (scans_tag_prefixe, scans_synchro_minutes, scans_album_non_datees, scans_modele_album, scans_libelles).
 PREFIXE_SCANS = "scans_"
 PREFIXE_PELLICULE = "pellicule_"         # 1.0.0 (tranche 3) : pellicule_sous_dossier, pellicule_tolerance_jours
+PREFIXE_MIGRER = "migrer_"               # 1.0.0 (tranche 4) : migrer_exclus, migrer_auto_demandes
 
 
 def reglages_sauves() -> dict:
@@ -698,6 +757,8 @@ def reglages_sauves() -> dict:
         r.update({PREFIXE_SCANS + k: v for k, v in scans.m().reglages().items()})
     if modules.est_actif("dater_pellicule") and pellicule_reglages.USAGE is not None:
         r.update({PREFIXE_PELLICULE + k: v for k, v in pellicule_reglages.USAGE.tout().items()})
+    if migrer.pret():
+        r.update({PREFIXE_MIGRER + k: v for k, v in migrer.t().reglages_tout().items()})
     return r
 
 
@@ -753,8 +814,11 @@ def restaurer(corps=Body(...)):
     diffs = maison.differences(reglages_sauves(), sauve["reglages"], EXCLUS_SAUVEGARDE)
     des_scans = {d["cle"][len(PREFIXE_SCANS):]: d["sauve"] for d in diffs if d["cle"].startswith(PREFIXE_SCANS)}
     de_pellicule = {d["cle"][len(PREFIXE_PELLICULE):]: d["sauve"] for d in diffs if d["cle"].startswith(PREFIXE_PELLICULE)}
+    de_migrer = {d["cle"][len(PREFIXE_MIGRER):]: d["sauve"] for d in diffs
+                 if d["cle"].startswith(PREFIXE_MIGRER) and d["cle"] != "migrer_coupe"}
     propres = valider_reglages({d["cle"]: d["sauve"] for d in diffs
-                                if not d["cle"].startswith((PREFIXE_SCANS, PREFIXE_PELLICULE))})
+                                if not d["cle"].startswith((PREFIXE_SCANS, PREFIXE_PELLICULE))
+                                and (d["cle"] == "migrer_coupe" or not d["cle"].startswith(PREFIXE_MIGRER))})
     try:
         pellicule_reglages.verifier(de_pellicule)   # tout est vérifié avant la première écriture
     except ValueError as exc:
@@ -763,9 +827,15 @@ def restaurer(corps=Body(...)):
         scans.m().changer_reglages(des_scans)       # vérifie tout avant d'écrire ; refus : 400, rien n'est changé
     if de_pellicule:
         pellicule.changer_reglages_verifies(de_pellicule, f"Restauré depuis la sauvegarde du {le}")
+    if de_migrer and migrer.pret():
+        try:
+            migrer.t().changer_reglages(de_migrer, par=f"Réglage restauré (sauvegarde du {le})")
+        except ValueError as exc:
+            raise HTTPException(400, f"Sauvegarde du {le} inutilisable : {exc}") from None
     reglages = appliquer_reglages(propres)
     appliques = (sorted(propres) + (sorted(PREFIXE_SCANS + k for k in des_scans) if scans.pret() else [])
-                 + sorted(PREFIXE_PELLICULE + k for k in de_pellicule))
+                 + sorted(PREFIXE_PELLICULE + k for k in de_pellicule)
+                 + (sorted(PREFIXE_MIGRER + k for k in de_migrer) if migrer.pret() else []))
     if appliques:
         ETAT["attente"].noter("", "restauration", {"le": le, "cles": appliques})
     return {"le": le, "appliques": appliques, "reglages": reglages}
@@ -799,7 +869,8 @@ def retirer_prise(pid: str):
 
 # ================================================================ interface
 
-PREFIXES_MACHINE = ("api", "ha", "externe")   # socle 0.12.5 : adresses lues par des programmes, jamais la page d'accueil
+# socle 0.12.5 : adresses lues par des programmes, jamais la page d'accueil ; 1.0.0 : + calcul (encodeur du PC)
+PREFIXES_MACHINE = ("api", "ha", "externe", "calcul")
 
 
 @app.get("/{chemin:path}")

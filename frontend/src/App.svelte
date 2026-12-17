@@ -7,6 +7,7 @@
   // #/datables, #/nommer[/id], #/verifier, #/recues) allument l'entrée Dater. Les liens de Millésime sans « / »
   // (#dater, #connexion/pc) sont compris aussi. Dans À dater et À trancher, sur iPhone, la pilule s'efface.
   // 1.0.0-dev.3 (tranche 3) : Dater › Pellicule (ancienne Éphéméride) : #/pellicule[?tuile=…], #/pellicule-corrigees.
+  // 1.0.0-dev.4 (tranche 4) : Migrer (ancienne Transhumance) : #/migrer ; l'entrée disparaît quand Migrer est coupé.
   import { onMount } from 'svelte'
   import { fly } from 'svelte/transition'
   import Camera from '@lucide/svelte/icons/camera'
@@ -23,6 +24,7 @@
   import Services from '$lib/services/Services.svelte'   // 0.9.0 : écran « Connexion » commun (contrat 3, socle 0.11.0)
   import Reglages from './pages/Reglages.svelte'
   import EcranDater from './scans/EcranDater.svelte'
+  import Migrer from './migrer/Migrer.svelte'
   import { session as sessionScans, suivrePc } from './scans/lib/api.svelte.js'
   import { ecran as ecranPellicule } from './pellicule/lib/etat.svelte.js'
 
@@ -60,6 +62,7 @@
     if (FILES_SCANS.includes(p) && actifs.has('dater_scans')) return { page: p, param: param || null }
     if (FILES_PELLICULE.includes(p) && actifs.has('dater_pellicule')) return { page: p, param: null }
     if (p === 'dater' && actifs.has('dater_pellicule')) return { page: 'pellicule', param: null }   // sans Scans
+    if (p === 'migrer' && !actifs.has('migrer')) return { page: 'a-traiter', param: null }   // coupé (Réglages)
     return { page: TOUS.some((o) => o.page === p) ? p : 'a-traiter', param: null }
   }
 
@@ -148,11 +151,13 @@
             <Scanner />
           {:else if FILES_DATER.includes(page)}
             <EcranDater {page} param={route.param} {actifs} />
+          {:else if page === 'migrer'}
+            <Migrer lectureSeule={session.lecture_seule} ondeconnecte={() => (connecte = false)} />
           {:else if page === 'connexion'}
             <!-- lectureSeule={false} : le seul geste (Relire Immich) ne fait que lire Immich, comme dans Millésime -->
             <Services etiquette="Chambre noire" ongeste={geste} lectureSeule={false} ondeconnecte={() => (connecte = false)} />
           {:else if page === 'reglages'}
-            <Reglages {session} {deconnecter} relire={verifier} />
+            <Reglages {session} {deconnecter} relire={verifier} ondeconnecte={() => (connecte = false)} />
           {:else}
             <ATraiter ondeconnecte={() => (connecte = false)} {session} />
           {/if}

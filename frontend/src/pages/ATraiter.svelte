@@ -13,6 +13,7 @@
   import AllerALaTuile from '$lib/services/AllerALaTuile.svelte'   // contrat 4 : « #/a-traiter?tuile=<id> »
   import TuilesScans from '../scans/TuilesScans.svelte'              // 1.0.0 (tranche 2) : Dater › Scans
   import TuilesPellicule from '../pellicule/TuilesPellicule.svelte'  // 1.0.0 (tranche 3) : Dater › Pellicule
+  import TuilesMigrer from '../migrer/TuilesMigrer.svelte'           // 1.0.0 (tranche 4) : Migrer
 
   let { ondeconnecte, session } = $props()
   let file = $state({ surIphone: 0, refusees: 0, envoi: false, erreur: '' })
@@ -51,15 +52,18 @@
   const aDater = $derived((sections ?? []).filter((s) => s.statut !== 'incomplete' && s.statut !== 'envoi').length)
   let scansNombre = $state(null)
   let pelliculeNombre = $state(null)
+  let migrerNombre = $state(null)
   const scansActif = $derived((session?.modules ?? []).some((m) => m.id === 'dater_scans'))
   const pelliculeActif = $derived((session?.modules ?? []).some((m) => m.id === 'dater_pellicule'))
+  const migrerActif = $derived((session?.modules ?? []).some((m) => m.id === 'migrer'))
   const DETAILS = { numeriser: 'prises sur l’iPhone et sections à dater',
                     dater_pellicule: 'photos de la Pellicule dont la date est à revoir',
-                    dater_scans: 'scans à dater, à trancher, visages à nommer ou à vérifier, reçues des invités' }
+                    dater_scans: 'scans à dater, à trancher, visages à nommer ou à vérifier, reçues des invités',
+                    migrer: 'dossiers prêts à supprimer et écarts de migration' }
   const etapes = $derived((session?.modules ?? []).map((m) => ({
     ...m,
     nombre: m.id === 'numeriser' ? (file.surIphone - file.refusees) + aDater : m.id === 'dater_scans' ? scansNombre
-      : m.id === 'dater_pellicule' ? pelliculeNombre : null,
+      : m.id === 'dater_pellicule' ? pelliculeNombre : m.id === 'migrer' ? migrerNombre : null,
     detail: DETAILS[m.id] ?? '',
   })))
 
@@ -86,7 +90,7 @@
   </section>
 {/if}
 
-{#if scansActif || pelliculeActif}<h2 class="mb-3 text-lg font-semibold">Numériser</h2>{/if}
+{#if scansActif || pelliculeActif || migrerActif}<h2 class="mb-3 text-lg font-semibold">Numériser</h2>{/if}
 <div class="grid grid-cols-2 gap-3 md:grid-cols-4" role="list" aria-label="À traiter">
   <button type="button" role="listitem" aria-pressed={choisi === 'iphone'} onclick={() => ouvrir('iphone')}
           class="flex min-h-28 flex-col gap-1 rounded-2xl border bg-card p-4 text-left transition-colors hover:border-primary aria-pressed:border-primary">
@@ -149,3 +153,4 @@
 
 {#if pelliculeActif}<TuilesPellicule onlu={(n) => (pelliculeNombre = n)} />{/if}
 {#if scansActif}<TuilesScans onlu={(n) => (scansNombre = n)} />{/if}
+{#if migrerActif}<TuilesMigrer onlu={(n) => (migrerNombre = n)} />{/if}

@@ -26,6 +26,7 @@ def client(tmp_path, faux=None, lecture_seule=False, cle="cle-de-test", libelle=
     # 1.0.0 : module Dater › Scans sans relecture de fond ni reprise de Millésime dans ces tests
     main.ETAT["synchro_auto"] = False
     main.ETAT["import_millesime"] = tmp_path / "pas-de-millesime"
+    main.ETAT.update(boucle_auto=False, encodeur_nas=False, import_transhumance=tmp_path / "pas-de-transhumance")
     return TestClient(main.app), faux
 
 
@@ -55,7 +56,8 @@ def test_health_publique_sans_nom(tmp_path):
     assert r["ok"] and r["appli"] == "chambre-noire" and r["version"] == __version__
     # 1.0.0 : + scans_a_traiter et recues_invites (Dater › Scans), des nombres seulement
     assert set(r) == {"ok", "appli", "version", "en_attente", "envoyees", "a_rendre", "version_socle", "taches", "copie_base",
-                      "scans_a_traiter", "recues_invites", "pellicule_a_traiter", "pellicule_en_cours"}
+                      "scans_a_traiter", "recues_invites", "pellicule_a_traiter", "pellicule_en_cours",
+                      "migrer_ecarts", "migrer_en_cours", "migrer_coupe"}
 
 
 def test_api_fermee_sans_session(tmp_path):

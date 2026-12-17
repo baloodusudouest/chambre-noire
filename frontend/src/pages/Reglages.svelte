@@ -10,7 +10,8 @@
   import ReglagesScans from '../scans/ReglagesScans.svelte'
   import { ACTIONS_REGLAGE, apercu as apercuScan, libelleJournal } from '../scans/lib/api.svelte.js'
   import ReglagesPellicule from '../pellicule/ReglagesPellicule.svelte'   // 1.0.0 (tranche 3)
-  let { session, deconnecter, relire } = $props()
+  import ReglagesMigrer from '../migrer/ReglagesMigrer.svelte'           // 1.0.0 (tranche 4)
+  let { session, deconnecter, relire, ondeconnecte } = $props()
   let libelle = $state(session.libelle || '')
   let albumNd = $state(session.album_non_datees || '')
   let messageNoms = $state('')
@@ -50,15 +51,17 @@
   // dans sa base reprise de Millésime) ; ils sont réunis ici, du plus récent au plus ancien, et Annuler va au bon module.
   async function lire() {
     try {
-      const [cn, sc, pe] = await Promise.all([
+      const [cn, sc, pe, mi] = await Promise.all([
         api.get('/api/journal').then((r) => r.journal),
         scansActif ? api.get('/api/dater-scans/journal').catch(() => []) : Promise.resolve([]),
         pelliculeActif ? api.get('/api/dater-pellicule/journal').catch(() => []) : Promise.resolve([]),
+        api.get('/api/migrer/journal').catch(() => []),   // 1.0.0 : lu même coupé (affichage seulement)
       ])
       journal = [
         ...cn.map((e) => ({ ...e, cle: 'n' + e.id, origine: 'numeriser' })),
         ...sc.map((j) => ({ ...j, cle: 's' + j.id, origine: 'dater_scans', quand: j.le })),
         ...pe.map((j) => ({ ...j, cle: 'p' + j.id, origine: 'dater_pellicule' })),
+        ...mi.map((j) => ({ ...j, cle: 'm' + j.id, origine: 'migrer', quand: j.le })),
       ].sort((a, b) => new Date(b.quand) - new Date(a.quand))
     } catch (err) { message = err.message }
   }
@@ -86,7 +89,8 @@
     scans_tag_prefixe: 'Dater › Scans : libellé des numérisations', scans_synchro_minutes: 'Dater › Scans : relecture d’Immich (minutes)',
     scans_album_non_datees: 'Dater › Scans : album des non datés', scans_modele_album: 'Dater › Scans : album par année',
     scans_libelles: 'Dater › Scans : libellés suivis',
-    pellicule_sous_dossier: 'Dater › Pellicule : dossier analysé', pellicule_tolerance_jours: 'Dater › Pellicule : tolérance (jours)' }
+    pellicule_sous_dossier: 'Dater › Pellicule : dossier analysé', pellicule_tolerance_jours: 'Dater › Pellicule : tolérance (jours)',
+    migrer_coupe: 'Migrer coupé', migrer_exclus: 'Migrer : dossiers jamais migrés', migrer_auto_demandes: 'Migrer : passage automatique des demandes' }
   const valeur = (v) => (v === '' || v === null || v === undefined ? '(vide)' : String(v))
   let dates = $state(null)
   let choix = $state('')
@@ -134,7 +138,10 @@
         : e.action === 'reprise_ephemeride'
           ? (e.details.erreur ? `Reprise d’Éphéméride impossible : ${e.details.erreur}`
             : `Reprise d’Éphéméride : ${e.details.photos} photos analysées, ${e.details.corrigees} corrigées, ${e.details.journal} lignes de journal`)
-          : `Réglage repris de la stack : ${NOMS_REGLAGES[e.details.cle] || e.details.cle}`
+          : e.action === 'reprise_transhumance'
+            ? (e.details.erreur ? `Reprise de Transhumance impossible : ${e.details.erreur}`
+              : `Reprise de Transhumance : ${e.details.photos} photos et vidéos suivies, ${e.details.dossiers ?? 0} dossiers, ${e.details.journal ?? 0} lignes de journal`)
+            : `Réglage repris de la stack : ${NOMS_REGLAGES[e.details.cle] || e.details.cle}`
   // ---- 0.10.2 : journal de l'iPhone (caméra, préparation des prises), gardé sur l'appareil
   let journalIphone = $state([])
   let messageIphone = $state('')
@@ -160,7 +167,15 @@
   {:else if journal}
     <ul class="mt-3 grid gap-3">
       {#each journal as e (e.cle)}
-        {#if e.origine === 'dater_pellicule'}
+        {#if e.origine === 'migrer'}
+          <!-- Migrer : pas d'Annuler ici ; les retours arrière sont dans l'écran Migrer (Défaire, Remettre du sas) -->
+          <li class="border-t pt-3 text-sm first:border-t-0 first:pt-0">
+            <span class="min-w-0 break-words">
+              <span class="text-xs text-muted-foreground">Migrer · </span>{e.quoi}{e.detail ? ` — ${e.detail}` : ''}
+              <br /><span class="text-muted-foreground">{date(e.quand)}</span>
+            </span>
+          </li>
+        {:else if e.origine === 'dater_pellicule'}
           <!-- Porte 2 : pas d'Annuler sur les dates de fichiers ; la copie d'avant reste dans originaux-avant-date -->
           <li class="border-t pt-3 text-sm first:border-t-0 first:pt-0">
             <span class="min-w-0 break-words">
@@ -258,6 +273,7 @@
 
 {#if pelliculeActif}<ReglagesPellicule change={lire} />{/if}
 {#if scansActif}<ReglagesScans change={lire} />{/if}
+<ReglagesMigrer {session} {relire} {ondeconnecte} change={lire} />
 
 <section class="mt-4 rounded-2xl border bg-card p-5" aria-label="Zone d’attente">
   <h2 class="text-lg font-semibold">Zone d’attente</h2>

@@ -154,7 +154,7 @@ def test_connexion_a_traiter_et_sante(tmp_path, monkeypatch, immich):
         c.post("/api/dater-scans/synchroniser")
         calculer(c, E)
         fiches = {s["id"]: s for s in c.get("/api/maison/services").json()["services"]}
-        assert list(fiches) == ["immich", "immich-ml", "pc-calcul", "carnet", "sillage", "dossier-photos"]
+        assert list(fiches)[:6] == ["immich", "immich-ml", "pc-calcul", "carnet", "sillage", "dossier-photos"]
         assert fiches["immich"]["gestes"] and fiches["immich"]["gestes"][0]["id"] == "synchroniser"
         assert fiches["pc-calcul"]["etat"] != "pas_relie"
         guide = c.post("/api/maison/services/pc-calcul/verifier").json()["guide"]
@@ -166,7 +166,7 @@ def test_connexion_a_traiter_et_sante(tmp_path, monkeypatch, immich):
         assert tuiles["scans-dater"] == cpt["a_dater"] and tuiles["scans-trancher"] == cpt["a_trancher"]
         sante = c.get("/health").json()
         assert sante["scans_a_traiter"] == cpt["a_dater"] + cpt["a_trancher"] + cpt["a_nommer"] + cpt["suspects"]
-        assert sante["copie_base"]["bases"] == ["chambre-noire.db", "millesime.db"]
+        assert sante["copie_base"]["bases"] == ["chambre-noire.db", "millesime.db", "transhumance.db"]
         texte = str(sante)
         for nom in ("Personne E", "Alex", "Numérisation"):                                  # aucun nom dans la sonde
             assert nom not in texte

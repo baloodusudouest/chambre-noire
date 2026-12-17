@@ -60,6 +60,7 @@ def appli(tmp_path, monkeypatch, url, libelle="", lecture_seule=False):
                                          libelle=libelle)
     main.ETAT["synchro_auto"] = False
     main.ETAT["import_millesime"] = tmp_path / "pas-de-millesime"
+    main.ETAT.update(boucle_auto=False, encodeur_nas=False, import_transhumance=tmp_path / "pas-de-transhumance")
     return main
 
 

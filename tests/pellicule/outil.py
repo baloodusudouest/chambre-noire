@@ -54,7 +54,8 @@ def charger(recharger=True):
     cfg = dataclasses.replace(config_mod.charger(), attente_connexion=False,
                               static=Path(main.__file__).parent / "static")
     main.ETAT.clear()
-    main.ETAT.update(cfg=cfg, synchro_auto=False, import_millesime=cfg.data / "pas-de-millesime",
+    main.ETAT.update(cfg=cfg, synchro_auto=False, boucle_auto=False, encodeur_nas=False,
+                     import_transhumance=cfg.data / "pas-de-transhumance", import_millesime=cfg.data / "pas-de-millesime",
                      import_ephemeride=cfg.data / "pas-d-ephemeride")
     R = modules[0]
     R.configurer(cfg.data, cfg.lecture_seule, cfg.origine_lecture_seule or "appli")   # comme au démarrage

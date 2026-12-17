@@ -5,11 +5,12 @@ from app import modules
 from tests.test_api import client, connecter
 
 
-def test_modules_tranche_3():
-    """Tranche 3 : Numériser, Dater › Pellicule et Dater › Scans sont actifs ; l'ordre suit le chemin d'une photo."""
+def test_modules_tranche_4():
+    """Tranche 4 : les quatre modules sont actifs ; Migrer peut être coupé ; l'ordre suit le chemin d'une photo."""
     assert [m.id for m in modules.MODULES] == ["numeriser", "dater_pellicule", "dater_scans", "migrer"]
-    assert [m["id"] for m in modules.pour_session()] == ["numeriser", "dater_pellicule", "dater_scans"]
-    assert modules.est_actif("dater_scans") and not modules.est_actif("migrer")
+    assert [m["id"] for m in modules.pour_session()] == ["numeriser", "dater_pellicule", "dater_scans", "migrer"]
+    assert [m["id"] for m in modules.pour_session({"migrer"})] == ["numeriser", "dater_pellicule", "dater_scans"]
+    assert modules.est_actif("dater_scans") and modules.est_actif("migrer")
     assert modules.pour_session()[0]["page"] == "numeriser"
 
 

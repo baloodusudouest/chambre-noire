@@ -25,7 +25,7 @@ MODULES: tuple[Module, ...] = (
     Module("numeriser", "Numériser", "numeriser", "1 · Numériser", True),
     Module("dater_pellicule", "Dater › Pellicule", "dater", "2a · Dater la Pellicule", True),    # tranche 3 (1.0.0-dev.3)
     Module("dater_scans", "Dater › Scans", "dater", "2b · Dater les scans", True),             # tranche 2 (1.0.0-dev.2)
-    Module("migrer", "Migrer", "migrer", "3 · Migrer", False),                                  # tranche 4
+    Module("migrer", "Migrer", "migrer", "3 · Migrer", True),                                   # tranche 4 (1.0.0-dev.4)
 )
 
 
@@ -33,9 +33,13 @@ def actifs() -> list[Module]:
     return [m for m in MODULES if m.actif]
 
 
-def pour_session() -> list[dict]:
-    """Ce que l'écran reçoit dans /api/session : les modules actifs, dans l'ordre du chemin."""
-    return [{"id": m.id, "nom": m.nom, "page": m.page, "etape": m.etape} for m in actifs()]
+# Modules qu'un réglage peut couper (Réglages) : l'entrée disparaît du rail et rien ne tourne (critère 8 du dossier).
+COUPABLES = ("migrer",)
+
+
+def pour_session(coupes: set[str] | frozenset = frozenset()) -> list[dict]:
+    """Ce que l'écran reçoit dans /api/session : les modules actifs et non coupés, dans l'ordre du chemin."""
+    return [{"id": m.id, "nom": m.nom, "page": m.page, "etape": m.etape} for m in actifs() if m.id not in coupes]
 
 
 def est_actif(module_id: str) -> bool:

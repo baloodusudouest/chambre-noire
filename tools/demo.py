@@ -7,6 +7,8 @@ DEMO_PERMISSIONS=manque : la clé n'a pas queue.update (voyant orange dans Conne
 relu puis calculé au démarrage (faux PC : âge vrai + biais + bruit). Le fichier « pret » de DEMO_PRET dit quand.
 1.0.0-dev.3 (tranche 3) : Dater › Pellicule sur une petite Pellicule inventée (dossier temporaire, dates posées par
 exiftool), analysée au démarrage.
+1.0.0-dev.4 (tranche 4) : Migrer sur le même dossier de photos, contre le faux Immich de Transhumance (dossiers et
+personnes inventés) : un dossier déjà passé (prêt à supprimer), un à cocher, un jamais migré (Scans).
 """
 from __future__ import annotations
 
@@ -62,7 +64,38 @@ main.ETAT["lire_anneau"] = faux_anneau
 _, URL_SCANS, E = faux_scans.demarrer()
 main.ETAT["scans_immich"] = ImmichScans(URL_SCANS, faux_scans.CLE)
 main.ETAT["synchro_auto"] = False
+main.ETAT.update(boucle_auto=False, encodeur_nas=False, import_transhumance=Path(tempfile.mkdtemp()) / "pas-de-transhumance")
 main.ETAT["import_millesime"] = Path(tempfile.mkdtemp()) / "pas-de-millesime"
+
+
+def preparer_migrer() -> None:
+    """Migrer : faux Immich de Transhumance sur le dossier des photos ; un dossier passé, un à faire, Scans exclu."""
+    import dataclasses
+    from app.migrer.base import Base as BaseMigrer
+    from app.migrer.config import depuis_chambre_noire
+    from app.migrer.passage import Transhumance
+    from tests.migrer.faux_immich import RACINE, FauxImmich as FauxImmichMigrer
+    im = FauxImmichMigrer(PHOTOS)
+    for rel in ("Albums/Voyages inventés/Lac 2019/DSC_1.jpg", "Albums/Voyages inventés/Lac 2019/DSC_2.jpg",
+                "Pense bête inventé/Travaux/note.jpg", "Scans/Boîte inventée/scan1.jpg"):
+        f = PHOTOS / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(("photo " + rel).encode() * 50)
+        ident = im.externe(rel)
+        if rel.endswith("DSC_1.jpg"):
+            im.visage(ident, "pers-inventee", 100)
+    cfg = dataclasses.replace(depuis_chambre_noire(main.ETAT["cfg"]), immich_cle="cle-essai", racine_immich=RACINE,
+                              attente_connexion=False, attente_files=0)
+    t = Transhumance(cfg, BaseMigrer(cfg.data / "transhumance.db"), im.transport())
+    t.changer_reglages({"exclus": ["Scans"]})
+    t.inventaire()
+    t.regler_dossier("Pense bête inventé", coche=True)
+    t.migrer(["Pense bête inventé/Travaux"])
+    t.regler_dossier("Albums/Voyages inventés/Lac 2019", album="Lac 2019 (inventé)")
+    main.ETAT.update(migrer_t=t, migrer_cfg=cfg)
+
+
+preparer_migrer()
 
 
 def preparer_pellicule() -> None:
