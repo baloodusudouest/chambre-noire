@@ -3,11 +3,17 @@
 python -m tools.demo  →  http://127.0.0.1:8100 , mot de passe « demonstration-12 »
 DEMO_PERMISSIONS=manque : la clé n'a pas queue.update (voyant orange dans Connexion).
 0.7.0 : faux Anneau pour « Restaurer les réglages » (deux sauvegardes inventées).
+1.0.0-dev.2 (tranche 2) : Dater › Scans contre le faux Immich de Millésime (serveur local, personnes inventées),
+relu puis calculé au démarrage (faux PC : âge vrai + biais + bruit). Le fichier « pret » de DEMO_PRET dit quand.
 """
 from __future__ import annotations
 
 import os
+import random
+import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 import httpx
@@ -17,6 +23,12 @@ from app import config as config_mod
 from app import main
 from tests.faux_immich import FauxImmich, TOUTES
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests" / "scans"))
+import faux_immich_app as faux_scans  # noqa: E402
+
+from app.scans import routes as scans  # noqa: E402
+from app.scans.immich import Immich as ImmichScans  # noqa: E402
+
 perms = [p for p in TOUTES if p != "queue.update"] if os.environ.get("DEMO_PERMISSIONS") == "manque" else None
 main.ETAT["cfg"] = config_mod.Config(password="demonstration-12", data=Path(tempfile.mkdtemp()),
                                      static=Path(main.__file__).parent / "static",
@@ -25,6 +37,8 @@ main.ETAT["cfg"] = config_mod.Config(password="demonstration-12", data=Path(temp
 main.ETAT["transport"] = httpx.MockTransport(FauxImmich(permissions=perms))
 
 os.environ.setdefault("MAISON_JETON", "jeton-de-demonstration")
+os.environ.setdefault("CHAMBRE_NOIRE_JETON_PC", "jeton-pc-de-demonstration")
+os.environ.setdefault("MILLESIME_MODELE_ALBUM", "{annee} Numérisation")      # repris une fois (base neuve du module)
 SAUVEGARDES = {"2026-11-15": {"libelle": "Numérisation Sauvée", "album_non_datees": "Sans date"},
                "2026-11-14": {"libelle": "Numérisation Démo", "album_non_datees": ""}}
 
@@ -38,5 +52,38 @@ def faux_anneau(adresse: str, jeton: str) -> dict:
 
 main.ETAT["lire_anneau"] = faux_anneau
 
+# Dater › Scans : faux Immich de Millésime (serveur HTTP local), pas de relecture de fond, pas de reprise
+_, URL_SCANS, E = faux_scans.demarrer()
+main.ETAT["scans_immich"] = ImmichScans(URL_SCANS, faux_scans.CLE)
+main.ETAT["synchro_auto"] = False
+main.ETAT["import_millesime"] = Path(tempfile.mkdtemp()) / "pas-de-millesime"
+
+
+def preparer_scans() -> None:
+    """Relecture et calcul des scans de démonstration, dès que le module est prêt."""
+    for _ in range(300):
+        if scans.pret():
+            break
+        time.sleep(0.1)
+    m = scans.m()
+    # Le faux Immich range ses scans sous le libellé « Numérisation » : suivi comme un ancien libellé
+    m.ajouter_libelle("Numérisation", "Non datées Numérisation")
+    m.ajouter_sources("dossier", ["/bibliotheque/Avant/Numérisations 2010"])
+    E["assets"]["nd-sans"]["originalPath"] = "/photos/Noël 1992 chez mamie/nd-sans.jpg"
+    E["albums"]["al-ete"] = {"id": "al-ete", "albumName": "Vacances juillet 1987", "assets": {"nd2"}}
+    E["assets"]["nd2"]["faces"] = []
+    m.synchroniser()
+    rnd = random.Random(1)
+    while True:
+        taches = m.taches(20)
+        if not taches:
+            break
+        m.recevoir_resultats([{"face_id": x["face_id"], "age_visage": E["verite"][x["face_id"]] + 2.5 + rnd.gauss(0, 1),
+                               "age_corps": E["verite"][x["face_id"]] + 2.5 + rnd.gauss(0, 1)} for x in taches])
+    if os.environ.get("DEMO_PRET"):
+        Path(os.environ["DEMO_PRET"]).write_text("ok")
+
+
 if __name__ == "__main__":
+    threading.Thread(target=preparer_scans, daemon=True).start()
     uvicorn.run(main.app, host="127.0.0.1", port=int(os.environ.get("DEMO_PORT", "8100")), log_level="warning")

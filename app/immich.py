@@ -24,6 +24,16 @@ PERMISSIONS_UTILES = {
     "tag.read": "trouver le tag",
     "tag.create": "créer le tag du mois",
     "tag.asset": "poser le tag sur les photos",
+    # 1.0.0 (tranche 2) : une seule clé ; droits en plus pour Dater › Scans (liste du README de Millésime 2.18.1)
+    "asset.view": "Dater › Scans : aperçus et visages des scans",
+    "albumAsset.delete": "Dater › Scans : Annuler retire de l'album par année",
+    "folder.read": "Dater › Scans : dossiers à dater (Sources)",
+    "face.read": "Dater › Scans : lire les visages",
+    "face.update": "Dater › Scans : retirer un visage d'une personne",
+    "person.read": "Dater › Scans : lire les personnes et leur naissance",
+    "person.create": "Dater › Scans : nouvelle personne pour un visage retiré",
+    "person.update": "Dater › Scans : nommer un groupe de visages",
+    "person.merge": "Dater › Scans : fusionner deux groupes de visages",
 }
 # Le lancement du rangement a changé de nom selon les versions : l'une des deux suffit.
 PERMISSIONS_RANGEMENT = ("queue.update", "job.create")

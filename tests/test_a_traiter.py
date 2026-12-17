@@ -25,8 +25,10 @@ def test_acces_cle_de_l_anneau_seule(tmp_path, monkeypatch):
         assert r.status_code == 200
         assert r.json()["lien"] == "#/a-traiter"
         ids = [t["id"] for t in r.json()["tuiles"]]
-        assert ids == ["a-dater", "envoi-incomplet"]
-        assert nombres(r) == {"a-dater": 0, "envoi-incomplet": 0}
+        # 1.0.0 : les tuiles de Dater › Scans suivent (ids « scans-… »)
+        assert ids == ["a-dater", "envoi-incomplet", "scans-dater", "scans-datables", "scans-trancher", "scans-nommer",
+                       "scans-verifier", "scans-recues"]
+        assert nombres(r) == {i: 0 for i in ids}
         connecter(c)                                   # une session ouvre aussi la lecture
         assert c.get("/api/maison/a-traiter").status_code == 200
 
@@ -45,9 +47,11 @@ def test_nombres_egaux_a_ceux_de_l_ecran(tmp_path, monkeypatch):
         attendu = {"a-dater": sum(s["statut"] not in ("incomplete", "envoi") for s in sections),
                    "envoi-incomplet": sum(s["statut"] == "incomplete" for s in sections)}
         main.A_TRAITER.oublier()
-        assert nombres(lire(c)) == attendu == {"a-dater": 2, "envoi-incomplet": 1}
-        for t in lire(c).json()["tuiles"]:                              # libellés génériques
-            assert t["nom"] in ("Sections à dater", "Envois incomplets")
+        cn = {k: v for k, v in nombres(lire(c)).items() if not k.startswith("scans-")}    # 1.0.0 : tuiles de Numériser
+        assert cn == attendu == {"a-dater": 2, "envoi-incomplet": 1}
+        for t in lire(c).json()["tuiles"]:                              # libellés génériques (Numériser)
+            if not t["id"].startswith("scans-"):
+                assert t["nom"] in ("Sections à dater", "Envois incomplets")
 
 
 def test_un_geste_met_a_jour_le_nombre(tmp_path, monkeypatch):

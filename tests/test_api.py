@@ -23,6 +23,9 @@ def client(tmp_path, faux=None, lecture_seule=False, cle="cle-de-test", libelle=
                                          attente_connexion=False, lecture_seule=lecture_seule, libelle=libelle,
                                          album_non_datees=album_non_datees)
     main.ETAT["transport"] = httpx.MockTransport(faux)
+    # 1.0.0 : module Dater › Scans sans relecture de fond ni reprise de Millésime dans ces tests
+    main.ETAT["synchro_auto"] = False
+    main.ETAT["import_millesime"] = tmp_path / "pas-de-millesime"
     return TestClient(main.app), faux
 
 
@@ -50,7 +53,9 @@ def test_health_publique_sans_nom(tmp_path):
         r = c.get("/health").json()
     from app import __version__
     assert r["ok"] and r["appli"] == "chambre-noire" and r["version"] == __version__
-    assert set(r) == {"ok", "appli", "version", "en_attente", "envoyees", "a_rendre", "version_socle", "taches", "copie_base"}
+    # 1.0.0 : + scans_a_traiter et recues_invites (Dater › Scans), des nombres seulement
+    assert set(r) == {"ok", "appli", "version", "en_attente", "envoyees", "a_rendre", "version_socle", "taches", "copie_base",
+                      "scans_a_traiter", "recues_invites"}
 
 
 def test_api_fermee_sans_session(tmp_path):

@@ -1,5 +1,6 @@
 """1.0.0 (fusion du 17/12/2026) : rail de la maquette, À traiter à l'ouverture, chemin des photos, ancien lien
-« #/scanner ». Sur PC et iPhone (serveur de démonstration). Passé si Playwright n'est pas installé."""
+« #/scanner ». Sur PC et iPhone (serveur de démonstration). Passé si Playwright n'est pas installé.
+1.0.0-dev.2 (tranche 2) : Dater apparaît (module Dater › Scans actif) ; Migrer reste absent."""
 from __future__ import annotations
 
 import pytest
@@ -18,14 +19,14 @@ def test_rail_et_ouverture(adresse, largeur, hauteur):  # noqa: F811
         page.fill("#mot-de-passe", "demonstration-12")
         page.click("text=Se connecter")
         page.wait_for_selector("h1:has-text('À traiter')")                 # écran d'ouverture
-        noms = page.locator("nav a").evaluate_all("l => l.map(a => a.getAttribute('aria-label'))")
-        assert noms == ["À traiter", "Numériser", "Connexion", "Réglages"]    # Dater et Migrer : modules pas encore actifs
-        assert page.locator("section[aria-label='Chemin des photos'] a").count() == 1
-        assert page.locator("text=1 · Numériser").count() == 1
+        noms = page.locator("nav[aria-label='Sections'] a").evaluate_all("l => l.map(a => a.getAttribute('aria-label'))")
+        assert noms == ["À traiter", "Numériser", "Dater", "Connexion", "Réglages"]    # Migrer : module pas encore actif
+        assert page.locator("section[aria-label='Chemin des photos'] a").count() == 2
+        assert page.locator("text=1 · Numériser").count() == 1 and page.locator("text=2b · Dater les scans").count() == 1
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")   # aucun débordement
         page.goto(adresse + "/?essai#/scanner")                               # ancien lien
         page.wait_for_selector("h1:has-text('Numériser')")
-        page.goto(adresse + "/?essai#/dater")                                 # module inactif : retour à À traiter
+        page.goto(adresse + "/?essai#/migrer")                                # module inactif : retour à À traiter
         page.wait_for_selector("h1:has-text('À traiter')")
         b.close()
     assert not erreurs, erreurs

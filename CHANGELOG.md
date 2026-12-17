@@ -1,6 +1,18 @@
 # Journal des versions
 
 
+## 1.0.0-dev.2 — 17 décembre 2026 (branche « fusion », tranche 2 : Dater › Scans, ancien Millésime 2.18.1)
+- **Module Dater › Scans actif** (`app/modules.py`). Code de Millésime 2.18.1 copié dans `app/scans/` (`service.py`, `base.py`, `estimation.py`, `immich.py` tels quels ; seuls changements dans `service.py` : `from .. import maison` et noms des non datées lus dans Numériser).
+- **Choix de Julien (17/12/2026)** : le module garde **sa propre base** (`/data/dater-scans/millesime.db`, schéma de Millésime) ; le client du PC reste **l'image `millesime:calcul`** (seuls changent dans son `.env` l'adresse, port 8100, et le jeton) ; l'image PC commune viendra avec Migrer.
+- **Reprise de Millésime** au premier démarrage (`app/scans/reprise.py`) : copie cohérente de `millesime.db` (et de son `-wal`) lue dans `CHAMBRE_NOIRE_IMPORT_MILLESIME` (défaut `/import/millesime`, monté en lecture seule), comptes de contrôle égaux sinon refus, ligne `reprise_millesime` au journal commun ; une base déjà là n'est jamais écrasée.
+- **Adresses** : écran sous `/api/dater-scans/…` ; gardées pour les autres : `/api/calcul/…` (client du PC, jeton `CHAMBRE_NOIRE_JETON_PC`) et `/api/etat` (carnet, `MAISON_JETON`). Retirées : `/ha/etat` (Home Assistant abandonné), session, sauvegarde et restauration propres (celles de Chambre noire).
+- **Lien interne** avec Numériser : le libellé, le tag et l'album des non datées viennent des Réglages › Noms dans Immich, sans appel à `/externe/noms` (gardée pour l'ancien Millésime pendant l'essai à blanc).
+- **Une seule clé Immich** : droits de Dater › Scans ajoutés à la liste vérifiée dans Connexion (`asset.view`, `albumAsset.delete`, `folder.read`, `face.read/update`, `person.read/create/update/merge`).
+- **Écrans** : entrée **Dater** du rail (files en pastilles : À dater, À trancher, Par le nom, Nommer, À vérifier, Reçues ; écrans de Millésime repris tels quels, aux couleurs de Chambre noire, l'année en Bodoni) ; sur iPhone, dans À dater et À trancher, la pilule s'efface et « ‹ À traiter » la remplace. **À traiter** : étape 2b du chemin, section « Dater les scans » (bilan et tuiles `scans-…`). **Connexion** : fiche Millésime retirée ; fiches PC de calcul, carnet, Sillage ; « Relire Immich » sur la fiche Immich. **Réglages** : journal commun (lignes de Dater › Scans avec Annuler), partie Dater › Scans (précision, lecture d'Immich, ce qui est daté, libellés suivis).
+- **Sauvegarde** chez l'Anneau : réglages du module préfixés `scans_` ; restauration vérifiée par le module (refus = rien n'est changé).
+- `/health` : `scans_a_traiter`, `recues_invites` ; copie de nuit des deux bases (02:00). À traiter lu par l'Anneau : tuiles `scans-…`.
+- Tests : 48 tests de Millésime repris (`tests/scans/test_scans_app.py`, dont le vrai client du PC contre Chambre noire), `tests/scans/test_fusion_scans.py` (lien interne, reprise, portes, Connexion, sauvegarde), `tests/test_scans_ecran.py` (PC et iPhone). **Jamais essayé sur la vraie installation.**
+
 ## 1.0.0-dev.1 — 17 décembre 2026 (branche « fusion », tranche 1 : squelette commun + Numériser)
 - **Début de la fusion** (décision du 17/12/2026, dossier « Chambre noire — dossier 1-0-0 » du coffre) : Chambre noire devient l'unique appli annexe d'Immich et accueillera Millésime (Dater › Scans), Éphéméride (Dater › Pellicule) et Transhumance (Migrer), module par module.
 - `app/modules.py` : les quatre modules, dans l'ordre du chemin d'une photo ; seul **Numériser** est actif dans cette tranche. `/api/session` donne `modules` (modules actifs).

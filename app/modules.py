@@ -24,7 +24,7 @@ class Module:
 MODULES: tuple[Module, ...] = (
     Module("numeriser", "Numériser", "numeriser", "1 · Numériser", True),
     Module("dater_pellicule", "Dater › Pellicule", "dater", "2a · Dater la Pellicule", False),   # tranche 3
-    Module("dater_scans", "Dater › Scans", "dater", "2b · Dater les scans", False),            # tranche 2
+    Module("dater_scans", "Dater › Scans", "dater", "2b · Dater les scans", True),             # tranche 2 (1.0.0-dev.2)
     Module("migrer", "Migrer", "migrer", "3 · Migrer", False),                                  # tranche 4
 )
 
@@ -36,3 +36,7 @@ def actifs() -> list[Module]:
 def pour_session() -> list[dict]:
     """Ce que l'écran reçoit dans /api/session : les modules actifs, dans l'ordre du chemin."""
     return [{"id": m.id, "nom": m.nom, "page": m.page, "etape": m.etape} for m in actifs()]
+
+
+def est_actif(module_id: str) -> bool:
+    return any(m.id == module_id and m.actif for m in MODULES)

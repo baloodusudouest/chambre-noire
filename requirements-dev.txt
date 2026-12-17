@@ -1,2 +1,3 @@
 -r requirements.txt
 pytest==8.4.2
+numpy==2.1.3   # 1.0.0 : tests du vrai client du PC de Millésime (tests/scans/pc_millesime/mesure.py)

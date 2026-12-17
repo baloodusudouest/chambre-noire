@@ -6,7 +6,10 @@ from __future__ import annotations
 import httpx
 
 TOUTES = ["asset.upload", "asset.read", "asset.update", "asset.delete", "album.read", "album.create",
-          "albumAsset.create", "tag.read", "tag.create", "tag.asset", "queue.update"]
+          "albumAsset.create", "tag.read", "tag.create", "tag.asset", "queue.update",
+          # 1.0.0 (tranche 2) : une seule clé, droits de Dater › Scans en plus
+          "asset.view", "albumAsset.delete", "folder.read", "face.read", "face.update", "person.read", "person.create",
+          "person.update", "person.merge"]
 
 
 class FauxImmich:

@@ -1,0 +1,71 @@
+/* Dater › Scans (ancien Millésime 2.18.1) dans Chambre noire 1.0.0 (tranche 2, 17/12/2026).
+   Les écrans de Millésime sont repris tels quels : ils gardent leurs noms de couleurs (verre, étiquette, lie…) et
+   leurs classes (.bouton, .surface, .tuile…). Ici, ces noms prennent les valeurs de Chambre noire : mêmes fonds et
+   textes que le socle, et le cyan de Chambre noire à la place du lie-de-vin. « or » (validé) prend le vert « valide »
+   de Chambre noire (l'or est réservé à l'Anneau). Signature gardée : l'année en Bodoni.
+   Les classes sont limitées à `.scans` (le conteneur des écrans du module) : rien ne déborde sur Numériser. */
+
+@theme {
+  --color-verre: #151311;
+  --color-verre-2: #1f1c19;
+  --color-filet: #312c27;
+  --color-tranche: #4b443c;
+  --color-champ: #82776b;
+  --color-etiquette: #f2ece2;
+  --color-craie: #a89e91;
+  --color-lie: oklch(0.749 0.102 201.7);        /* cyan de Chambre noire */
+  --color-sur-lie: oklch(0.2 0.03 201.7);
+  --color-lie-fonce: oklch(0.55 0.09 201.7);
+  --color-or: oklch(0.78 0.14 155);             /* « valide » de Chambre noire */
+  --color-sur-or: oklch(0.22 0.04 155);
+  --color-alerte: #ef7b72;
+  --color-ombre: rgb(0 0 0 / 0.5);
+  --font-millesime: "Bodoni Moda Variable", "Didot", Georgia, serif;
+}
+
+@layer components {
+  .scans input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) {
+    background: var(--color-verre); border: 1px solid var(--color-champ); border-radius: 8px;
+    padding: 0.5rem 0.65rem; color: var(--color-etiquette); width: 100%; font-size: 16px;
+  }
+  .scans input:focus { border-color: var(--color-lie); outline: none; }
+  .scans .bouton {
+    display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;
+    min-height: 2.75rem; padding: 0.45rem 1rem; border-radius: 8px;
+    border: 1px solid var(--color-tranche); color: var(--color-etiquette); font-weight: 500;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+  .scans .bouton:hover { background: var(--color-verre-2); }
+  .scans .bouton:disabled { opacity: 0.45; cursor: not-allowed; }
+  /* Un seul bouton plein par bloc : l'action attendue, en cyan */
+  .scans .bouton-principal { background: var(--color-lie); border-color: var(--color-lie); color: var(--color-sur-lie); font-weight: 650; }
+  .scans .bouton-principal:hover { background: color-mix(in srgb, var(--color-lie) 88%, var(--color-etiquette)); border-color: transparent; }
+  .scans .bouton-confirmer { background: var(--color-or); border-color: var(--color-or); color: var(--color-sur-or); font-weight: 650; }
+  .scans .millesime { font-family: var(--font-millesime); font-variant-numeric: lining-nums; letter-spacing: -0.02em; }
+  .scans .titre-page { font-size: 2rem; font-weight: 300; letter-spacing: -0.035em; line-height: 1.1; }
+  .scans .surface { background: var(--color-verre-2); border: 1px solid var(--color-filet); border-radius: 12px; }
+  .scans .secondaire { color: var(--color-craie); }
+  .scans .origine { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.1rem 0.55rem; border-radius: 999px; font-size: 0.78rem; font-weight: 600;
+           border: 1px solid var(--teinte); color: var(--teinte); white-space: nowrap; }
+  .scans .origine::before { content: ""; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--teinte); }
+  .scans .origine-tag { --teinte: var(--color-or); }
+  .scans .origine-album { --teinte: #6fb3e8; }
+  .scans .origine-dossier { --teinte: #e59a4a; }
+  .scans .champ { min-height: 2.75rem; width: 100%; padding: 0 0.75rem; font-size: 1rem; border: 1px solid var(--color-champ); border-radius: 8px; background: transparent; color: inherit; }
+  .scans .lien { color: var(--color-etiquette); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--color-champ); }
+  .scans .lien:hover { text-decoration-color: var(--color-lie); }
+  .scans .tuiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+  @media (min-width: 768px) { .scans .tuiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  .scans .tuile {
+    display: grid; gap: 0.2rem; align-content: start; text-align: left; padding: 0.9rem 1rem; border-radius: 1rem;
+    background: var(--color-verre-2); border: 1px solid var(--color-filet); color: var(--color-etiquette); min-height: 6.5rem;
+    transition: border-color 0.15s ease;
+  }
+  .scans .tuile:hover, .scans .tuile[aria-pressed="true"] { border-color: var(--color-lie); }
+  .scans .tuile.vide { background: transparent; color: var(--color-craie); }
+  .scans .tuile svg { width: 1.6rem; height: 1.6rem; color: var(--color-lie); }
+  .scans .tuile.vide svg { color: var(--color-craie); }
+  .scans .tuile .chiffre { font-family: var(--font-millesime); font-size: 2.1rem; font-weight: 600; line-height: 1.05; letter-spacing: 0; }
+  .scans .tuile .nom-tuile { font-size: 0.92rem; }
+  .scans .tuile .resume { font-size: 0.8rem; color: var(--color-craie); }
+}

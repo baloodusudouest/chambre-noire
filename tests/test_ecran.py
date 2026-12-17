@@ -6,6 +6,7 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -20,13 +21,18 @@ pytestmark = pytest.mark.skipif(not (RACINE / "app/static/index.html").is_file()
 def adresse():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
-    env = dict(os.environ, DEMO_PORT=str(port), DEMO_PERMISSIONS="manque")
+    pret = Path(tempfile.mkdtemp()) / "pret"        # 1.0.0-dev.2 : écrit quand les scans de démonstration sont calculés
+    env = dict(os.environ, DEMO_PORT=str(port), DEMO_PERMISSIONS="manque", DEMO_PRET=str(pret))
     proc = subprocess.Popen([sys.executable, "-m", "tools.demo"], cwd=RACINE, env=env)
     for _ in range(50):
         try:
             socket.create_connection(("127.0.0.1", port), 0.2).close(); break
         except OSError:
             time.sleep(0.1)
+    for _ in range(300):
+        if pret.exists():
+            break
+        time.sleep(0.1)
     yield f"http://127.0.0.1:{port}"
     proc.terminate()
 
@@ -44,12 +50,17 @@ def test_parcours(adresse, taille):
         page.wait_for_selector("h1:has-text('À traiter')"); page.click("nav a[aria-label='Numériser']"); page.wait_for_selector("h1:has-text('Numériser')")
         page.goto(adresse + "/#/connexion")
         page.wait_for_selector("h1:has-text('Connexion')")
-        # 0.9.0 : écran commun (3 services : fiches dépliées) ; Vérifier sur Immich, permissions dans le guide
-        immich = page.get_by_role("article", name="Immich", exact=True)
+        # 0.9.0 : écran commun ; 1.0.0-dev.2 : 5 services, en tuiles (la fiche s'ouvre au toucher) ; Vérifier sur
+        # Immich, permissions dans le guide ; plus de fiche Millésime, PC de calcul à la place
+        services = page.locator("ul[aria-label='Services'] button[aria-expanded]")
+        services.filter(has_text="Immich").first.click()
+        immich = page.locator("#fiche-ouverte")
         immich.get_by_role("button", name="Vérifier").click()
         immich.get_by_text("1 permission manquante à la clé").click()
         page.wait_for_selector("text=queue.update ou job.create")
-        page.get_by_role("article", name="Millésime").get_by_role("heading", name="Millésime").wait_for()
+        assert services.filter(has_text="Millésime").count() == 0
+        services.filter(has_text="PC de calcul").click()
+        immich.get_by_role("heading", name="PC de calcul").wait_for()
         page.goto(adresse + "/#/reglages")
         page.fill("input[placeholder='Numérisation …']", f"Numérisation Écran {taille[0]}")
         page.click("text=Enregistrer")

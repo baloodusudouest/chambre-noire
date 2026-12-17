@@ -15,6 +15,10 @@ libre ; taille et pixels contrôlés à la réception, avant de lire l'image en 
 0.9.0 (fiches « Connexion » communes, contrat 3, socle 0.11.0) : /api/maison/services et son « Vérifier » (session ou
 ANNEAU_CLE) ; services Immich, Visages d'Immich (immich-ml) et Millésime. /api/services (ancienne forme) gardée une
 version, à retirer en 0.10.0.
+1.0.0-dev.2 (tranche 2 de la fusion, 17/12/2026) : module Dater › Scans (ancien Millésime 2.18.1) dans `app/scans/`,
+sa propre base (`/data/dater-scans/millesime.db`, reprise une fois de Millésime), adresses de l'écran sous
+/api/dater-scans/, adresses du PC (/api/calcul/…) et de carnet (/api/etat) gardées. Fiche Millésime retirée de
+Connexion (le lien est interne) ; fiches PC de calcul, carnet et Sillage ajoutées.
 """
 from __future__ import annotations
 
@@ -40,6 +44,11 @@ from .envoi import Envoyeur, ErreurEnvoi, ImmichEcriture, noms
 from .rendeur import TACHE_RENDU, Rendeur
 from .rendu import ErreurRendu, rendre
 from .immich import ApprentissageImmich, Immich
+from .scans import routes as scans
+from .scans.config import depuis_chambre_noire as config_scans
+from .scans.reprise import reprendre as reprendre_millesime
+from .scans.service import Millesime
+import threading
 
 log = logging.getLogger("chambre-noire")
 
@@ -93,16 +102,51 @@ async def cycle(app: FastAPI):
     maison.TACHES.declarer(TACHE_RENDU, type="demande")      # 0.11.0 : rendu des prises sur le NAS
     ETAT["rendeur"] = Rendeur(ETAT["attente"])
     ETAT["rendeur"].demarrer()
+    stop = threading.Event()
+    bases = [cfg.data / "chambre-noire.db"]
+    if modules.est_actif("dater_scans"):
+        demarrer_scans(cfg, stop)
+        bases.append(scans.m().cfg.etat_dir / "millesime.db")   # 1.0.0 : base de Dater › Scans dans la même copie
     taches = [asyncio.create_task(boucle_purge()),
-              # 0.8.0 : copie cohérente de la base chaque nuit (heure de Paris), dans /data/copies
-              asyncio.create_task(maison.planifier_copie(APPLI, [cfg.data / "chambre-noire.db"], cfg.data / "copies",
-                                                         maison.HEURES_COPIE[APPLI]))]
+              # 0.8.0 : copie cohérente des bases chaque nuit (heure de Paris), dans /data/copies
+              asyncio.create_task(maison.planifier_copie(APPLI, bases, cfg.data / "copies", maison.HEURES_COPIE[APPLI]))]
     try:
         yield
     finally:
+        stop.set()
+        if scans.pret():
+            scans.m().reveil.set()
         ETAT["rendeur"].arreter()
         for tache in taches:
             tache.cancel()
+
+
+def noms_pour_scans() -> dict:
+    """1.0.0 : les noms des non datées pour Dater › Scans, mêmes clés que /externe/noms (lien interne)."""
+    libelle, nd = noms_actuels()
+    if not libelle:
+        return {"regle": False}
+    album_nd, tag_nd = noms(libelle, 0, 0, True, nd)
+    return {"regle": True, "libelle": libelle, "album_non_datees": album_nd, "tag_non_datee": tag_nd}
+
+
+def demarrer_scans(cfg: Config, stop: threading.Event) -> None:
+    """1.0.0 (tranche 2) : module Dater › Scans. Au premier démarrage, reprise de la base de Millésime (copie cohérente,
+    comptes contrôlés, ligne au journal) ; puis relecture d'Immich et lecture de Sillage en fond."""
+    cfg_s = config_scans(cfg, maison.jeton_a_envoyer(), noms_pour_scans)
+    try:
+        repris = reprendre_millesime(cfg_s.etat_dir, ETAT.get("import_millesime"))
+    except Exception as ex:   # noqa: BLE001 — comptes différents, fichier illisible : on part d'une base vide, dit au journal
+        log.error("Reprise de Millésime impossible : %s", ex)
+        ETAT["attente"].noter("", "reprise_millesime", {"erreur": str(ex)[:300]}, module="dater_scans")
+        repris = None
+    if repris:
+        ETAT["attente"].noter("", "reprise_millesime", repris, module="dater_scans")
+    scans.ETAT["m"] = Millesime(cfg_s, immich=ETAT.get("scans_immich"))     # faux Immich dans les tests
+    scans.declarer_taches()
+    if ETAT.get("synchro_auto", True):
+        threading.Thread(target=scans.boucle_synchro, args=(stop,), daemon=True).start()
+        threading.Thread(target=scans.boucle_sillage, args=(stop,), daemon=True).start()
 
 
 def purger() -> int:
@@ -148,7 +192,12 @@ app = FastAPI(title=APPLI, version=__version__, lifespan=cycle, docs_url=None, r
 @app.middleware("http")
 async def garde(request: Request, appel):
     chemin = request.url.path
-    if chemin.startswith("/api/"):
+    if scans.a_jeton(chemin):
+        # 1.0.0 : client du PC (/api/calcul/…, jeton CHAMBRE_NOIRE_JETON_PC) et carnet (/api/etat, MAISON_JETON)
+        refus = scans.porte(chemin, request)
+        if refus is not None:
+            return refus
+    elif chemin.startswith("/api/"):
         if chemin not in PUBLIQUES and not ETAT["sessions"].connecte(request.cookies):
             return JSONResponse({"detail": "Connexion nécessaire."}, status_code=401)
         # 0.7.6 (M35) : une prise annoncée plus lourde que deux fichiers au plafond est refusée avant d'être reçue
@@ -181,6 +230,9 @@ async def _lecture_seule(_: Request, exc: LectureSeule):
     return JSONResponse({"detail": str(exc)}, status_code=409)
 
 
+scans.installer_erreurs(app)      # 1.0.0 : erreurs du module Dater › Scans (400, 409 lecture seule, 502 Immich)
+
+
 # ================================================================ public
 
 @app.get("/health")
@@ -191,8 +243,19 @@ def sante(request: Request):
     return {"ok": True, "appli": APPLI, "version": __version__,
             "en_attente": ETAT["attente"].en_attente(), "envoyees": ETAT["attente"].envoyees(),
             "a_rendre": len(ETAT["attente"].a_rendre()),          # 0.11.0 : photos que le NAS doit encore préparer
+            **_nombres_scans(),                                    # 1.0.0 : scans_a_traiter, recues_invites
             **maison.sante(request, jeton_commun=maison.jetons(),
                            session_ok=ETAT["sessions"].connecte(request.cookies))}
+
+
+def _nombres_scans() -> dict:
+    if not scans.pret():
+        return {}
+    try:
+        return scans.nombres_sante()
+    except Exception as ex:  # noqa: BLE001 — la sonde répond toujours
+        log.warning("Nombres de Dater › Scans illisibles : %s", ex)
+        return {}
 
 
 @app.get("/externe/noms")
@@ -209,8 +272,7 @@ def noms_pour_millesime(request: Request):
         raise HTTPException(401, "Jeton refusé.")
     libelle, nd = noms_actuels()
     vu = time.strftime("%Y-%m-%dT%H:%M:%S")
-    ETAT["attente"].regler("millesime_vu", vu)
-    SERVICES.noter("millesime", True, f"Dernière lecture : {_quand(vu)}.")     # 0.9.0 : fiche « Connexion »
+    ETAT["attente"].regler("millesime_vu", vu)     # 1.0.0 : plus de fiche Millésime (le lien est interne)
     if not libelle:
         return {"regle": False, "version": __version__}
     album_nd, tag_nd = noms(libelle, 0, 0, True, nd)
@@ -302,7 +364,6 @@ def services():
 # d'apprentissage répond à /ping, Millésime : heure de sa dernière lecture des noms (aucun appel réseau).
 # Aucun geste qui écrit dans cet écran : « Dater et envoyer » et Annuler restent dans À traiter et Réglages.
 
-MILLESIME_RECENT_S = 3 * 3600            # comme l'ancien voyant : vert si Millésime a lu les noms depuis moins de 3 h
 
 
 def _cfg_prete() -> Config | None:
@@ -368,27 +429,34 @@ def _essai_apprentissage():
     return (True, f"Répond en {r['ms']} ms.") if r.get("ok") else (False, r.get("erreur") or "Hors service.")
 
 
-def _essai_millesime():
-    """Aucun appel à Millésime : c'est lui qui vient lire ici. Répond = il a lu les noms depuis moins de 3 h."""
-    vu = ETAT["attente"].reglage("millesime_vu")
-    if not vu:
-        return False, "Millésime n'est encore jamais venu lire."
+def _derniere_ecriture_immich() -> str | None:
+    """1.0.0 : dernière écriture dans Immich, tous modules (envois de Numériser, journal de Dater › Scans)."""
+    dates = []
+    for e in ETAT["attente"].journal(200) if "attente" in ETAT else []:
+        if e.get("module", "numeriser") == "numeriser" and e["action"] not in ("reglage", "restauration"):
+            dates.extend(d for d in (e.get("quand"), e.get("annule_le")) if d)
+    d = scans.derniere_ecriture_immich()
+    if d:
+        dates.append(d)
     try:
-        recent = (datetime.now() - datetime.fromisoformat(vu)).total_seconds() < MILLESIME_RECENT_S
-    except ValueError:
-        recent = False
-    return recent, f"Dernière lecture : {_quand(vu)}."
+        return max(datetime.fromisoformat(x) for x in dates).isoformat(timespec="seconds") if dates else None
+    except (TypeError, ValueError):
+        return None
 
 
 SERVICES = maison.Services(APPLI)
 SERVICES.ajouter(
     "immich", "Immich",
-    lit="La version, la clé et ses permissions, les albums.",
-    ecrit="Les photos datées, l'album du mois, le tag, la description (nom de l'album), le lancement du rangement ; "
-          "Annuler : retrait et corbeille.",
+    lit="La version, la clé et ses permissions, les albums. Dater › Scans : les scans, leurs visages, les personnes et "
+        "leur date de naissance, relus tout seuls (fréquence dans Réglages › Dater › Scans) et sur « Relire Immich ».",
+    ecrit="Numériser : les photos datées, l'album du mois, le tag, la description (nom de l'album), le lancement du "
+          "rangement ; Annuler : retrait et corbeille. Dater › Scans, à ta demande seulement : la date, un tag et l'album "
+          "d'un scan validé, le nom d'un groupe de visages, une fusion. Tout est au journal (Réglages) et s'annule.",
     regle=lambda: bool((c := _cfg_prete()) and c.immich_url and c.immich_cle),
     reglage="CHAMBRE_NOIRE_IMMICH_URL et CHAMBRE_NOIRE_IMMICH_CLE",
-    essai=_essai_immich, guide=_guide_immich)
+    essai=_essai_immich, guide=_guide_immich,
+    geste={"id": "synchroniser", "nom": "Relire Immich"} if modules.est_actif("dater_scans") else None,
+    derniere_ecriture=_derniere_ecriture_immich)
 SERVICES.ajouter(
     "immich-ml", "Visages d'Immich",
     lit="Le service d'apprentissage d'Immich donnera le « haut » de chaque photo, sur le NAS, après la prise "
@@ -396,15 +464,9 @@ SERVICES.ajouter(
     ecrit="Rien.",
     regle=lambda: bool((c := _cfg_prete()) and c.ml_url), reglage="CHAMBRE_NOIRE_ML_URL",
     essai=_essai_apprentissage)
-SERVICES.ajouter(
-    "millesime", "Millésime", genre="maison", cible="millesime",
-    lit="Rien : c'est Millésime qui vient lire ici. Millésime date les photos non datées. Il vient lire ici, à chaque "
-        "relecture d'Immich, le libellé, l'album et le tag des non datées réglés dans Réglages › Noms dans Immich, "
-        "et les suit.",
-    ecrit="Chambre noire n'écrit rien dans Millésime.",
-    regle=lambda: bool(maison.jetons()),
-    reglage="MAISON_JETON (jeton commun des applis maison, le même que lit Millésime)",
-    essai=_essai_millesime)
+# 1.0.0 (tranche 2) : plus de fiche Millésime (Dater › Scans est dans l'appli) ; fiches du module à la place.
+if modules.est_actif("dater_scans"):
+    scans.ajouter_fiches(SERVICES)
 # Monté APRÈS la garde : le dernier middleware ajouté passe en premier.
 maison.monter_services(app, SERVICES, lambda r: "sessions" in ETAT and ETAT["sessions"].connecte(r.cookies))
 
@@ -420,11 +482,28 @@ def _tuiles_a_traiter() -> list[dict]:
     sections = ETAT["attente"].sections()
     incompletes = sum(1 for s in sections if s["statut"] == "incomplete")
     a_dater = sum(1 for s in sections if s["statut"] not in ("incomplete", "envoi"))
-    return [{"id": "a-dater", "nom": "Sections à dater", "nombre": a_dater},
-            {"id": "envoi-incomplet", "nom": "Envois incomplets", "nombre": incompletes}]
+    tuiles = [{"id": "a-dater", "nom": "Sections à dater", "nombre": a_dater},
+              {"id": "envoi-incomplet", "nom": "Envois incomplets", "nombre": incompletes}]
+    if scans.pret():
+        tuiles += scans.tuiles_a_traiter()       # 1.0.0 : Dater › Scans (ids « scans-… »)
+    return tuiles
 
 
 A_TRAITER = maison.monter_a_traiter(app, _tuiles_a_traiter, _session_ok, lien="#/a-traiter")
+
+
+@app.middleware("http")
+async def _oublier_a_traiter_scans(request: Request, appel):
+    """1.0.0 : un geste réussi de Dater › Scans (ou un résultat du PC) peut changer l'« À traiter » : l'Anneau relit."""
+    r = await appel(request)
+    if (request.method in ("POST", "PUT", "PATCH", "DELETE") and r.status_code < 400
+            and request.url.path.startswith((scans.PREFIXE + "/", "/api/calcul/"))):
+        A_TRAITER.oublier()
+    return r
+
+
+app.include_router(scans.ecran)          # 1.0.0 : /api/dater-scans/… (session)
+app.include_router(scans.programmes)     # 1.0.0 : /api/calcul/… (PC) et /api/etat (carnet), portes à jeton
 
 
 # ================================================================ zone d'attente (étape 2)
@@ -575,6 +654,17 @@ def changer_reglages(corps=Body(...)):
 
 
 # ================================================================ sauvegarde (0.7.0, contrat de sauvegarde 1)
+# 1.0.0 (tranche 2) : les réglages d'usage de Dater › Scans voyagent dans la même sauvegarde, préfixés « scans_ »
+# (scans_tag_prefixe, scans_synchro_minutes, scans_album_non_datees, scans_modele_album, scans_libelles).
+PREFIXE_SCANS = "scans_"
+
+
+def reglages_sauves() -> dict:
+    r = dict(reglages_actuels())
+    if scans.pret():
+        r.update({PREFIXE_SCANS + k: v for k, v in scans.m().reglages().items()})
+    return r
+
 
 @app.get("/externe/sauvegarde")
 def externe_sauvegarde(request: Request):
@@ -584,7 +674,7 @@ def externe_sauvegarde(request: Request):
         raise HTTPException(404, "Not Found")                 # MAISON_JETON vide : porte fermée
     if not maison.jeton_valide(maison.jeton_propose(request.headers), acceptes):
         raise HTTPException(401, "Jeton commun manquant ou invalide.")
-    return maison.sauvegarde(APPLI, __version__, reglages_actuels(), exclus=EXCLUS_SAUVEGARDE)
+    return maison.sauvegarde(APPLI, __version__, reglages_sauves(), exclus=EXCLUS_SAUVEGARDE)
 
 
 def _demander_anneau(le: str = "") -> dict:
@@ -615,7 +705,7 @@ def restaurer_voir(le: str = ""):
         return {"dates": [d for d in dates if isinstance(d, str)]}
     sauve = _demander_anneau(le)
     return {"le": le, "version": sauve.get("version", ""),
-            "differences": maison.differences(reglages_actuels(), sauve["reglages"], EXCLUS_SAUVEGARDE)}
+            "differences": maison.differences(reglages_sauves(), sauve["reglages"], EXCLUS_SAUVEGARDE)}
 
 
 @app.post("/api/restaurer")
@@ -625,12 +715,16 @@ def restaurer(corps=Body(...)):
     if not le:
         raise HTTPException(400, "Choisis la date de la sauvegarde à restaurer.")
     sauve = _demander_anneau(le)
-    diffs = maison.differences(reglages_actuels(), sauve["reglages"], EXCLUS_SAUVEGARDE)
-    propres = valider_reglages({d["cle"]: d["sauve"] for d in diffs})
+    diffs = maison.differences(reglages_sauves(), sauve["reglages"], EXCLUS_SAUVEGARDE)
+    des_scans = {d["cle"][len(PREFIXE_SCANS):]: d["sauve"] for d in diffs if d["cle"].startswith(PREFIXE_SCANS)}
+    propres = valider_reglages({d["cle"]: d["sauve"] for d in diffs if not d["cle"].startswith(PREFIXE_SCANS)})
+    if des_scans and scans.pret():
+        scans.m().changer_reglages(des_scans)       # vérifie tout avant d'écrire ; refus : 400, rien n'est changé
     reglages = appliquer_reglages(propres)
-    if propres:
-        ETAT["attente"].noter("", "restauration", {"le": le, "cles": sorted(propres)})
-    return {"le": le, "appliques": sorted(propres), "reglages": reglages}
+    appliques = sorted(propres) + sorted(PREFIXE_SCANS + k for k in des_scans) if scans.pret() else sorted(propres)
+    if appliques:
+        ETAT["attente"].noter("", "restauration", {"le": le, "cles": appliques})
+    return {"le": le, "appliques": appliques, "reglages": reglages}
 
 
 @app.get("/api/journal")

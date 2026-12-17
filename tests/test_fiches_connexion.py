@@ -12,7 +12,7 @@ from tests.test_api import connecter
 
 RACINE = Path(__file__).resolve().parent.parent
 CLE = "cle-anneau-de-test-1234567890"
-IDS = ["immich", "immich-ml", "millesime"]
+IDS = ["immich", "immich-ml", "pc-calcul", "carnet", "sillage"]     # 1.0.0 : plus de fiche Millésime (lien interne)
 CHAMPS = {"id", "nom", "genre", "cible", "etat", "lit", "ecrit", "reglage", "detail", "verifie_le", "guide",
           "derniere_ecriture", "gestes"}
 
@@ -78,7 +78,8 @@ def test_verifier_immich_et_guide_des_permissions(tmp_path, monkeypatch):
         connecter(c)
         avant = {s["id"]: s for s in c.get("/api/maison/services").json()["services"]}
         assert avant["immich"]["etat"] == "relie" and avant["immich-ml"]["etat"] == "relie"
-        assert avant["millesime"]["etat"] == "pas_relie" and avant["millesime"]["reglage"].startswith("MAISON_JETON")
+        assert avant["carnet"]["etat"] == "pas_relie" and avant["carnet"]["reglage"].startswith("MAISON_JETON")
+        assert "millesime" not in avant                     # 1.0.0 : Dater › Scans est dans l'appli
         fiche = c.post("/api/maison/services/immich/verifier").json()
         assert fiche["etat"] == "repond" and "manquante" in fiche["detail"] and fiche["verifie_le"]
         signes = [p["signe"] for p in fiche["guide"]["pannes"]]
@@ -88,12 +89,11 @@ def test_verifier_immich_et_guide_des_permissions(tmp_path, monkeypatch):
         assert faux.ecritures == []
 
 
-def test_millesime_relie_par_le_jeton_commun(tmp_path, monkeypatch):
+def test_externe_noms_gardee_sans_fiche_millesime(tmp_path, monkeypatch):
+    """1.0.0 : /externe/noms reste ouverte (ancien Millésime pendant l'essai à blanc) ; plus de fiche Millésime."""
     monkeypatch.setenv("MAISON_JETON", "jeton-commun-de-test-12345")
     c, _ = base.client(tmp_path)
     with c:
         connecter(c)
-        assert c.post("/api/maison/services/millesime/verifier").json()["etat"] == "ne_repond_pas"
+        assert c.post("/api/maison/services/millesime/verifier").status_code == 404
         assert c.get("/externe/noms", headers={"Authorization": "Bearer jeton-commun-de-test-12345"}).status_code == 200
-        fiche = {s["id"]: s for s in c.get("/api/maison/services").json()["services"]}["millesime"]
-        assert fiche["etat"] == "repond" and fiche["detail"].startswith("Dernière lecture")

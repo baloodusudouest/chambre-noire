@@ -6,6 +6,9 @@
   import { Button } from '$lib/components/ui/button/index.js'
   import { noms } from '$lib/noms.js'
   import { lire as lireJournalIphone, vider as viderJournalIphone } from '$lib/journal.js'
+  // 1.0.0 (tranche 2) : Dater › Scans (ancien Millésime) a sa partie de Réglages et ses lignes dans le journal commun
+  import ReglagesScans from '../scans/ReglagesScans.svelte'
+  import { ACTIONS_REGLAGE, apercu as apercuScan, libelleJournal } from '../scans/lib/api.svelte.js'
   let { session, deconnecter, relire } = $props()
   let libelle = $state(session.libelle || '')
   let albumNd = $state(session.album_non_datees || '')
@@ -38,10 +41,31 @@
   let journal = $state(null)
   let message = $state('')
   let confirmer = $state(null)
+  const scansActif = $derived((session.modules ?? []).some((m) => m.id === 'dater_scans'))
 
   const date = (iso) => new Date(iso).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })
+  // 1.0.0 : un seul journal à l'écran. Chaque module garde le sien (Numériser dans la base de l'appli, Dater › Scans
+  // dans sa base reprise de Millésime) ; ils sont réunis ici, du plus récent au plus ancien, et Annuler va au bon module.
   async function lire() {
-    try { journal = (await api.get('/api/journal')).journal } catch (err) { message = err.message }
+    try {
+      const [cn, sc] = await Promise.all([
+        api.get('/api/journal').then((r) => r.journal),
+        scansActif ? api.get('/api/dater-scans/journal').catch(() => []) : Promise.resolve([]),
+      ])
+      journal = [
+        ...cn.map((e) => ({ ...e, cle: 'n' + e.id, origine: 'numeriser' })),
+        ...sc.map((j) => ({ ...j, cle: 's' + j.id, origine: 'dater_scans', quand: j.le })),
+      ].sort((a, b) => new Date(b.quand) - new Date(a.quand))
+    } catch (err) { message = err.message }
+  }
+  async function annulerScan(j) {
+    message = ''
+    try {
+      const r = await api.post(`/api/dater-scans/journal/${j.id}/annuler`)
+      message = r?.message || 'Annulé : la photo a retrouvé sa date, son tag et son album d’avant.'
+    } catch (err) { message = err.message }
+    confirmer = null
+    lire()
   }
   async function annuler(e) {
     message = ''
@@ -54,7 +78,10 @@
     lire()
   }
   // ---- 0.7.0 : restaurer les réglages depuis une sauvegarde de l'Anneau (réglages seulement, permis en lecture seule)
-  const NOMS_REGLAGES = { libelle: 'Libellé des albums et des tags', album_non_datees: 'Album des photos non datées', purge_jours: 'Purge de la zone d’attente (jours)' }
+  const NOMS_REGLAGES = { libelle: 'Libellé des albums et des tags', album_non_datees: 'Album des photos non datées', purge_jours: 'Purge de la zone d’attente (jours)',
+    scans_tag_prefixe: 'Dater › Scans : libellé des numérisations', scans_synchro_minutes: 'Dater › Scans : relecture d’Immich (minutes)',
+    scans_album_non_datees: 'Dater › Scans : album des non datés', scans_modele_album: 'Dater › Scans : album par année',
+    scans_libelles: 'Dater › Scans : libellés suivis' }
   const valeur = (v) => (v === '' || v === null || v === undefined ? '(vide)' : String(v))
   let dates = $state(null)
   let choix = $state('')
@@ -93,7 +120,10 @@
     ? `Réglages restaurés (sauvegarde du ${jour(e.details.le)})`
     : e.action === 'recadrage'
       ? 'Photo recadrée à la revue'
-      : `Réglage repris de la stack : ${NOMS_REGLAGES[e.details.cle] || e.details.cle}`
+      : e.action === 'reprise_millesime'
+        ? (e.details.erreur ? `Reprise de Millésime impossible : ${e.details.erreur}`
+          : `Reprise de Millésime : ${e.details.scans} scans, ${e.details.visages} visages, ${e.details.journal} lignes de journal`)
+        : `Réglage repris de la stack : ${NOMS_REGLAGES[e.details.cle] || e.details.cle}`
   // ---- 0.10.2 : journal de l'iPhone (caméra, préparation des prises), gardé sur l'appareil
   let journalIphone = $state([])
   let messageIphone = $state('')
@@ -115,11 +145,33 @@
 <section class="rounded-2xl border bg-card p-5" aria-label="Journal">
   <h2 class="text-lg font-semibold">Journal</h2>
   {#if journal && !journal.length}
-    <p class="mt-1 text-sm text-muted-foreground">Aucun envoi pour l’instant.</p>
+    <p class="mt-1 text-sm text-muted-foreground">Rien n’a encore été écrit dans Immich.</p>
   {:else if journal}
     <ul class="mt-3 grid gap-3">
-      {#each journal as e (e.id)}
-        {#if e.action !== 'envoi'}
+      {#each journal as e (e.cle)}
+        {#if e.origine === 'dater_scans'}
+          <li class="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm first:border-t-0 first:pt-0" class:opacity-60={e.annule_le}>
+            <span class="flex min-w-0 items-center gap-3">
+              {#if e.action === 'valider' || e.action === 'plusieurs'}
+                <img src={apercuScan(e.asset_id)} alt="" width="44" height="44" loading="lazy" class="size-11 shrink-0 rounded object-cover" />
+              {/if}
+              <span class="min-w-0 break-words">
+                <span class="text-xs text-muted-foreground">Dater › Scans · </span>{libelleJournal(e)}
+                <br /><span class="text-muted-foreground">{date(e.quand)}{e.annule_le ? ` · annulé le ${date(e.annule_le)}` : ''}{e.apres?.erreur ? ' · écriture interrompue' : ''}{e.apres?.non_defaits?.length ? ' · annulé en partie' : ''}</span>
+              </span>
+            </span>
+            {#if !e.annule_le && !ACTIONS_REGLAGE.includes(e.action)}
+              {#if confirmer === e.cle}
+                <span class="flex gap-2">
+                  <Button variant="destructive" size="sm" onclick={() => annulerScan(e)}>Confirmer</Button>
+                  <Button variant="outline" size="sm" onclick={() => (confirmer = null)}>Non</Button>
+                </span>
+              {:else}
+                <Button variant="outline" size="sm" onclick={() => (confirmer = e.cle)} disabled={session.lecture_seule}>Annuler</Button>
+              {/if}
+            {/if}
+          </li>
+        {:else if e.action !== 'envoi'}
           <li class="border-t pt-3 text-sm first:border-t-0 first:pt-0">
             <span class="min-w-0 break-words">{ligneJournal(e)}</span>
             <br /><span class="text-muted-foreground">{date(e.quand)}</span>
@@ -131,20 +183,20 @@
             <br /><span class="text-muted-foreground">{date(e.quand)}{e.annule_le ? ` · annulé le ${date(e.annule_le)}` : ''}</span>
           </span>
           {#if !e.annule_le}
-            {#if confirmer === e.id}
+            {#if confirmer === e.cle}
               <span class="flex gap-2">
                 <Button variant="destructive" size="sm" onclick={() => annuler(e)}>Confirmer</Button>
                 <Button variant="outline" size="sm" onclick={() => (confirmer = null)}>Non</Button>
               </span>
             {:else}
-              <Button variant="outline" size="sm" onclick={() => (confirmer = e.id)} disabled={session.lecture_seule}>Annuler l’envoi</Button>
+              <Button variant="outline" size="sm" onclick={() => (confirmer = e.cle)} disabled={session.lecture_seule}>Annuler l’envoi</Button>
             {/if}
           {/if}
         </li>
         {/if}
       {/each}
     </ul>
-    <p class="mt-3 text-xs text-muted-foreground">Annuler ne touche que les photos de cet envoi : retirées de l’album et du tag, puis mises à la corbeille d’Immich (récupérables 30 jours).</p>
+    <p class="mt-3 text-xs text-muted-foreground">Annuler un envoi ne touche que les photos de cet envoi : retirées de l’album et du tag, puis mises à la corbeille d’Immich (récupérables 30 jours). Annuler une ligne de Dater › Scans remet la date, le tag et l’album d’avant (la plus récente d’une photo d’abord).</p>
   {/if}
   {#if message}<p class="mt-3 text-sm" role="status">{message}</p>{/if}
 </section>
@@ -179,11 +231,13 @@
       <p class="text-sm text-muted-foreground">Exemple : album <b class="text-foreground">{exemple.album}</b>, tag <b class="text-foreground">{exemple.tag}</b> ;
         non datées : album <b class="text-foreground">{exempleNd.album}</b>, tag <b class="text-foreground">{exempleNd.tag}</b>.</p>
     {/if}
-    <p class="text-xs text-muted-foreground">Millésime suit ces noms s’il est relié (Connexion › Millésime) ; sinon, garder le même libellé que dans sa stack. Changer le libellé démarre de nouveaux albums et tags : les anciens restent dans Immich.</p>
+    <p class="text-xs text-muted-foreground">Dater › Scans suit ces noms à sa relecture suivante (même appli). Changer le libellé démarre de nouveaux albums et tags : les anciens restent dans Immich et restent suivis par Dater › Scans (Libellés suivis).</p>
     <div><Button onclick={enregistrerNoms} disabled={!change || !libelle.trim()}>Enregistrer</Button></div>
     {#if messageNoms}<p class="text-sm" role="status">{messageNoms}</p>{/if}
   </div>
 </section>
+
+{#if scansActif}<ReglagesScans change={lire} />{/if}
 
 <section class="mt-4 rounded-2xl border bg-card p-5" aria-label="Zone d’attente">
   <h2 class="text-lg font-semibold">Zone d’attente</h2>

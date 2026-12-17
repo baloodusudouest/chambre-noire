@@ -44,7 +44,8 @@ def test_health_porte_la_sante_sans_message_sans_jeton(tmp_path):
         assert taches["envoi-immich"]["type"] == "demande"
         assert taches["copie-des-bases"]["periode_s"] == 86400
         assert all("message" not in t for t in r["taches"])
-        assert r["copie_base"] == {"le": None, "ok": False, "bases": ["chambre-noire.db"], "taille": 0}
+        # 1.0.0 : la base de Dater › Scans est copiée avec celle de l'appli
+        assert r["copie_base"] == {"le": None, "ok": False, "bases": ["chambre-noire.db", "millesime.db"], "taille": 0}
         attendre(lambda: par_nom(c.get("/health").json())["purge"]["etat"] == "ok")   # purge du démarrage
         # avec le jeton commun, puis avec une session : messages présents
         avec = c.get("/health", headers={"Authorization": f"Bearer {JETON}"}).json()
