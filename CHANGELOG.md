@@ -1,6 +1,12 @@
 # Journal des versions
 
 
+## 1.0.0-dev.5 — 18 décembre 2026 (branche « fusion », corrections de l'essai à blanc)
+- **Essai à blanc du 18/12/2026 sur le NAS** (stack `essai-chambre-noire`, port 8097, lecture seule) : reprise de Millésime réussie (1 802 scans, 3 761 visages, 2 940 lignes de journal) ; deux reprises refusées, corrigées ici.
+- **Reprise de Transhumance** : « base illisible (no such table: photos) ». La base tenait ses tables dans son journal `-wal` ; lue figée (`immutable`) depuis le montage en lecture seule, elle paraissait vide. Désormais, la base et son `-wal` sont recopiés dans un tampon inscriptible et relus normalement (comme pour Millésime) ; la copie gardée est remise sans `-wal` ; la ligne de reprise dit si un journal a été rejoué (`journal_wal`). Un `-wal` resté à côté n'est plus un motif de refus.
+- **Reprise d'Éphéméride** : refusée sur `cle-session` (clé de session d'une ancienne version, à root, illisible depuis le conteneur). Ce fichier n'est plus jamais copié ; tout autre fichier illisible arrête toujours la reprise.
+- Tests : base tenue entièrement dans le journal, `-wal` rejoué, fichier illisible (Migrer) ; ancienne clé de session laissée (Dater › Pellicule). **Jamais essayé sur la vraie installation** (à refaire sur l'essai).
+
 ## 1.0.0-dev.4 — 18 décembre 2026 (branche « fusion », tranche 4 : Migrer, ancienne Transhumance 0.10.3)
 - **Module Migrer actif**. Code de Transhumance copié dans `app/migrer/` (`base.py`, `immich.py`, `video.py`, `passage.py` tels quels, sauf `from .. import maison`) ; `config.py` garde la classe `Config` de Transhumance et la remplit depuis Chambre noire (`depuis_chambre_noire`) ; `app/migrer/__init__.py` garde la version 0.10.3.
 - **Choix de Julien (18/12/2026)** : le module garde **sa propre base** (`/data/migrer/transhumance.db`, schéma de Transhumance) ; l'encodeur du PC reste **l'image `transhumance:encodeur`** (s'il est réinstallé, seuls changent dans son `.env` `TRANSHUMANCE_URL`, port 8100, et `TRANSHUMANCE_JETON_CALCUL` = `CHAMBRE_NOIRE_JETON_PC`) ; un seul jeton pour le PC.

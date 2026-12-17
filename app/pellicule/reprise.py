@@ -20,7 +20,8 @@ import shutil
 from pathlib import Path
 
 ETAT = ("results.json", "reglages.json", "corrections.csv", "corrigees.json", "validees.json")
-IGNORES = {"session_generation"}
+IGNORES = {"session_generation", "cle-session"}   # 1.0.0-dev.5 : « cle-session », clé de session d'une ancienne Éphéméride
+# (fichier à root, illisible depuis le conteneur sur le NAS, essai à blanc du 18/12/2026) : jamais utile à la reprise
 
 
 def dossier_import() -> Path:

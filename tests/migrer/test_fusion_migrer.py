@@ -6,6 +6,7 @@ tuiles et santé. Faux Immich et dossier de photos inventés, comme les tests re
 """
 from __future__ import annotations
 
+import os
 import sqlite3
 
 import pytest
@@ -63,20 +64,58 @@ def test_reprise_une_fois_sans_toucher_l_ancien_dossier(tmp_path):
     assert reprise.reprendre(cible, ancien) is None                                         # une seule fois
 
 
-def test_reprise_refusee_si_transhumance_n_a_pas_ete_arretee_proprement(tmp_path):
-    """Une écriture restée dans le journal -wal (arrêt brutal) : la copie la voit, la lecture figée de la source non ;
-    les comptes diffèrent, la reprise est refusée avec un message qui le dit, et rien n'est laissé à moitié."""
+def test_reprise_avec_un_journal_wal_reste_a_cote(tmp_path):
+    """1.0.0-dev.5 : une écriture restée dans le -wal (arrêt sans dernier point de contrôle) est reprise : la base et
+    son -wal sont relus dans un tampon inscriptible, la copie garde une base sans -wal, l'ancien dossier ne change pas."""
     ancien = _ancienne_transhumance(tmp_path / "import")
     b = Base(ancien / "transhumance.db")
     b._c.execute("PRAGMA wal_autocheckpoint=0")
     b.executer("INSERT INTO photos(ancien_id, rel, dossier, type, etat) VALUES ('c', 'P/z.jpg', 'P', 'IMAGE', 'vue')")
     try:
-        assert (ancien / "transhumance.db-wal").exists()
-        with pytest.raises(RuntimeError, match="arrêtée proprement"):
-            reprise.reprendre(tmp_path / "migrer", ancien)
+        assert (ancien / "transhumance.db-wal").stat().st_size > 0
+        avant = {p.name: p.read_bytes() for p in ancien.iterdir() if p.is_file()}
+        r = reprise.reprendre(tmp_path / "migrer", ancien)
+        assert r["photos"] == 3 and r["journal_wal"] is True
+        assert {p.name: p.read_bytes() for p in ancien.iterdir() if p.is_file()} == avant
     finally:
         b._c.close()
-    assert not (tmp_path / "migrer").exists() and not (tmp_path / "migrer.reprise").exists()
+    assert not (tmp_path / "migrer" / "transhumance.db-wal").exists()
+    assert not (tmp_path / "migrer.tampon").exists() and not (tmp_path / "migrer.reprise").exists()
+    c = sqlite3.connect(tmp_path / "migrer" / "transhumance.db")
+    assert c.execute("SELECT COUNT(*) FROM photos").fetchone()[0] == 3
+    c.close()
+
+
+def test_reprise_d_une_base_tenue_entierement_dans_le_journal(tmp_path):
+    """Essai à blanc du 18/12/2026 : « no such table: photos » — la base principale ne contenait pas encore les
+    tables, tout était dans le -wal. Lue en lecture seule figée, elle paraissait vide ; relue dans le tampon, non."""
+    ancien = tmp_path / "import"
+    ancien.mkdir()
+    c = sqlite3.connect(ancien / "transhumance.db")
+    c.execute("PRAGMA journal_mode=WAL")
+    c.execute("PRAGMA wal_autocheckpoint=0")
+    c.execute("CREATE TABLE photos (ancien_id TEXT PRIMARY KEY, rel TEXT, dossier TEXT, type TEXT, etat TEXT)")
+    c.execute("INSERT INTO photos VALUES ('a', 'P/x.jpg', 'P', 'IMAGE', 'supprimee')")
+    c.commit()
+    try:
+        r = reprise.reprendre(tmp_path / "migrer", ancien)
+        assert r["photos"] == 1 and r["par_etat"] == {"supprimee": 1} and r["journal_wal"] is True
+    finally:
+        c.close()
+
+
+def test_reprise_refusee_si_un_fichier_est_illisible(tmp_path, monkeypatch):
+    ancien = _ancienne_transhumance(tmp_path / "import")
+    vrai = reprise.shutil.copy2
+
+    def copie(src, dst, *a, **k):
+        if os.fspath(src).endswith("reglages.json"):
+            raise PermissionError(13, "Permission denied", str(src))
+        return vrai(src, dst, *a, **k)
+    monkeypatch.setattr(reprise.shutil, "copy2", copie)
+    with pytest.raises(RuntimeError, match="fichier illisible"):
+        reprise.reprendre(tmp_path / "migrer", ancien)
+    assert not (tmp_path / "migrer.reprise").exists() and not (tmp_path / "migrer.tampon").exists()
 
 
 def test_reprise_sans_ancienne_base_ne_fait_rien(tmp_path):
@@ -87,7 +126,13 @@ def test_reprise_sans_ancienne_base_ne_fait_rien(tmp_path):
 def test_reprise_refusee_si_les_comptes_different(tmp_path, monkeypatch):
     ancien = _ancienne_transhumance(tmp_path / "import")
     vrais = reprise.comptes
-    monkeypatch.setattr(reprise, "comptes", lambda base, immuable=False: {**vrais(base, immuable), "photos": {} if not immuable else vrais(base, immuable)["photos"]})
+    appels = []
+
+    def comptes(base, immuable=False):                   # la copie compte une photo de moins que la source
+        appels.append(base)
+        r = vrais(base, immuable)
+        return r if len(appels) == 1 else {**r, "photos": r["photos"] - 1}
+    monkeypatch.setattr(reprise, "comptes", comptes)
     with pytest.raises(RuntimeError, match="comptes différents"):
         reprise.reprendre(tmp_path / "migrer", ancien)
     assert not (tmp_path / "migrer").exists() and not (tmp_path / "migrer.reprise").exists()

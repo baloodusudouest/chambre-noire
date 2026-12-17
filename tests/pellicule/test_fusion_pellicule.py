@@ -4,6 +4,7 @@ Reprise de l'état d'Éphéméride, verrou par dossier commun avec Migrer, lectu
 (affichage seulement, sans Annuler), sauvegarde commune. Données inventées ; exiftool exigé (porte 2).
 """
 import dataclasses
+import os
 import json
 import shutil
 import subprocess
@@ -83,6 +84,24 @@ def test_reprise_refusee_si_un_fichier_est_illisible(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="chmod -R a\\+rX"):
         reprise.reprendre(cible, ancien)
     assert not cible.exists()
+
+
+def test_reprise_laisse_l_ancienne_cle_de_session(tmp_path, monkeypatch):
+    """1.0.0-dev.5 (essai à blanc du 18/12/2026) : « cle-session », clé de session d'une ancienne Éphéméride, est à
+    root et illisible depuis le conteneur sur le NAS. Elle n'est jamais copiée (ni même ouverte) : la reprise passe."""
+    from app.pellicule import reprise
+    ancien = _ancien_dossier(tmp_path)
+    (ancien / "cle-session").write_text("secret-ancien")
+    vrai = reprise.shutil.copy2
+
+    def copie(src, dst, *a, **k):
+        if os.fspath(src).endswith("cle-session"):
+            raise PermissionError(13, "Permission denied", os.fspath(src))
+        return vrai(src, dst, *a, **k)
+    monkeypatch.setattr(reprise.shutil, "copy2", copie)
+    cible = tmp_path / "donnees" / "dater-pellicule"
+    assert reprise.reprendre(cible, ancien)
+    assert not (cible / "cle-session").exists()
 
 
 def test_verrou_par_dossier_avec_migrer(app):
