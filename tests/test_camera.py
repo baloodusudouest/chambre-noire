@@ -24,7 +24,7 @@ def _ouvrir(p, fichier, adresse):
     page.goto(adresse + "/?essai")
     page.fill("#mot-de-passe", "demonstration-12")
     page.click("text=Se connecter")
-    page.wait_for_selector("h1:has-text('Scanner')")
+    page.wait_for_selector("h1:has-text('À traiter')"); page.click("nav a[aria-label='Numériser']"); page.wait_for_selector("h1:has-text('Numériser')")
     page.evaluate("Object.assign(window.__reglagesCamera, {minPx: 1000, minPxPage: 400})")   # caméras simulées en 1440 px
     return b, page, erreurs
 

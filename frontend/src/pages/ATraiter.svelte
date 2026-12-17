@@ -1,6 +1,7 @@
 <script>
   // « À traiter » : des tuiles avec un nombre — prises encore sur l'iPhone, refusées par le NAS, sections à dater,
   // envois en cours ou incomplets. Une section ouverte montre sa revue (Section.svelte).
+  // 1.0.0 : écran d'ouverture de l'appli ; en tête, le chemin des photos (une étape par module actif).
   import { onMount, onDestroy } from 'svelte'
   import Smartphone from '@lucide/svelte/icons/smartphone'
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert'
@@ -44,6 +45,14 @@
   const sectionChoisie = $derived(sections?.find((s) => choisi === 'section' + s.id))
   async function oublier(id) { await abandonner(id); rejetees = await refusees() }
 
+  // 1.0.0 : nombre de chaque étape du chemin des photos (un module actif = une étape)
+  const aDater = $derived((sections ?? []).filter((s) => s.statut !== 'incomplete' && s.statut !== 'envoi').length)
+  const etapes = $derived((session?.modules ?? []).map((m) => ({
+    ...m,
+    nombre: m.id === 'numeriser' ? (file.surIphone - file.refusees) + aDater : null,
+    detail: m.id === 'numeriser' ? 'prises sur l’iPhone et sections à dater' : '',
+  })))
+
   let fin
   onMount(() => { lire(); fin = abonner((e) => { const recues = e.surIphone < file.surIphone; file = e; if (recues) lire() }) })
   onDestroy(() => { fin?.(); clearTimeout(minuterie) })
@@ -52,7 +61,20 @@
 <header class="mb-5">
   <p class="etiquette">Chambre noire</p>
   <h1 class="titre">À traiter</h1>
+  <p class="mt-1 text-sm text-muted-foreground">Le chemin d’une photo, du tirage papier ou de la Pellicule jusqu’au stockage d’Immich.</p>
 </header>
+
+{#if etapes.length}
+  <section class="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4" aria-label="Chemin des photos">
+    {#each etapes as e (e.id)}
+      <a href={'#/' + e.page} class="flex flex-col gap-1 rounded-2xl border bg-card p-4 transition-colors hover:border-primary">
+        <span class="text-xs uppercase tracking-wider text-muted-foreground">{e.etape}</span>
+        <span class="text-3xl font-light tabular-nums">{e.nombre ?? '–'}</span>
+        <span class="text-sm text-muted-foreground">{e.detail}</span>
+      </a>
+    {/each}
+  </section>
+{/if}
 
 <div class="grid grid-cols-2 gap-3 md:grid-cols-4" role="list" aria-label="À traiter">
   <button type="button" role="listitem" aria-pressed={choisi === 'iphone'} onclick={() => ouvrir('iphone')}

@@ -1,5 +1,15 @@
 # Journal des versions
 
+
+## 1.0.0-dev.1 — 17 décembre 2026 (branche « fusion », tranche 1 : squelette commun + Numériser)
+- **Début de la fusion** (décision du 17/12/2026, dossier « Chambre noire — dossier 1-0-0 » du coffre) : Chambre noire devient l'unique appli annexe d'Immich et accueillera Millésime (Dater › Scans), Éphéméride (Dater › Pellicule) et Transhumance (Migrer), module par module.
+- `app/modules.py` : les quatre modules, dans l'ordre du chemin d'une photo ; seul **Numériser** est actif dans cette tranche. `/api/session` donne `modules` (modules actifs).
+- Rail de la maquette : **À traiter** (écran d'ouverture), **Numériser** (ancien « Scanner »), Dater et Migrer (affichés seulement quand leur module est actif), Connexion, Réglages ; « annexe d'Immich » sous le nom. Ancien lien `#/scanner` → Numériser ; page d'un module inactif → À traiter.
+- À traiter : en tête, le **chemin des photos** (une étape par module actif, avec son nombre).
+- Journal des écritures commun : colonne `module` (les lignes d'avant valent « numeriser »).
+- Image : la branche `fusion` publie seulement `:next` (et la version, le commit) ; jamais `latest`, donc rien n'arrive par Watchtower.
+- Tests : `test_modules.py`, `test_rail_ecran.py` (PC et iPhone) ; tests d'écran passent par À traiter puis Numériser. **Jamais essayé sur la vraie installation.**
+
 ## 0.12.0 — 13 décembre 2026 (contrat 4 : nombres « À traiter » lus par l'Anneau ; maison.py 0.12.0)
 - **Contrat 4** (socle 0.14.0, `maison.py` 0.12.0) : `GET /api/maison/a-traiter` (session ou `ANNEAU_CLE`, jamais le jeton commun) publie les tuiles de l'écran « À traiter » qui attendent une décision : « Sections à dater » (`a-dater`) et « Envois incomplets » (`envoi-incomplet`), calculées depuis la même source que l'écran (`/api/sections`). Lien : `#/a-traiter`. Les prises encore sur l'iPhone ou refusées ne sont connues que de l'iPhone : pas publiées.
 - **Écran** : ces deux tuiles portent leur `id` (première section de chaque genre) et l'écran contient `AllerALaTuile` : `#/a-traiter?tuile=<id>` défile jusqu'à la tuile. Le routeur ignore ce qui suit « ? ».

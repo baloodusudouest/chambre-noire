@@ -24,7 +24,7 @@ def _page(p, adresse, avant: str = ""):
     page.goto(adresse + "/?essai")
     page.fill("#mot-de-passe", "demonstration-12")
     page.click("text=Se connecter")
-    page.wait_for_selector("h1:has-text('Scanner')")
+    page.wait_for_selector("h1:has-text('À traiter')"); page.click("nav a[aria-label='Numériser']"); page.wait_for_selector("h1:has-text('Numériser')")
     page.evaluate("Object.assign(window.__reglagesCamera, {delaiAutorisation: 2500, delaiReglage: 500, delaiImage: 2500})")
     return b, page, erreurs
 

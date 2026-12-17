@@ -1,9 +1,13 @@
 <script>
   // Navigation commune aux applis : rail à gauche sur PC, barre d'icônes collée en bas sur iPhone.
-  // Chambre noire : Scanner (écran de travail), À traiter (0.2.0 : prises en attente), Connexion, Réglages.
+  // 1.0.0 (fusion du 17/12/2026) : une seule appli annexe d'Immich. Rail de la maquette : À traiter (ouverture),
+  // Numériser, Dater, Migrer, Connexion, Réglages. Dater et Migrer n'apparaissent que quand leur module est actif
+  // (session.modules, app/modules.py). « #/scanner » (anciens liens) mène à Numériser.
   import { onMount } from 'svelte'
   import { fly } from 'svelte/transition'
   import Camera from '@lucide/svelte/icons/camera'
+  import CalendarCheck from '@lucide/svelte/icons/calendar-check'
+  import ArrowRightLeft from '@lucide/svelte/icons/arrow-right-left'
   import Network from '@lucide/svelte/icons/network'
   import Inbox from '@lucide/svelte/icons/inbox'
   import { abonner, reprendre } from '$lib/fileEnvoi.js'
@@ -15,22 +19,29 @@
   import Services from '$lib/services/Services.svelte'   // 0.9.0 : écran « Connexion » commun (contrat 3, socle 0.11.0)
   import Reglages from './pages/Reglages.svelte'
 
-  const onglets = [
-    { page: 'scanner', nom: 'Scanner', icone: Camera },
+  // Toutes les entrées possibles ; `module` : présente seulement si ce module est actif.
+  const TOUS = [
     { page: 'a-traiter', nom: 'À traiter', icone: Inbox },
+    { page: 'numeriser', nom: 'Numériser', icone: Camera, module: 'numeriser' },
+    { page: 'dater', nom: 'Dater', icone: CalendarCheck, module: ['dater_scans', 'dater_pellicule'] },
+    { page: 'migrer', nom: 'Migrer', icone: ArrowRightLeft, module: 'migrer' },
     { page: 'connexion', nom: 'Connexion', icone: Network },
     { page: 'reglages', nom: 'Réglages', icone: SlidersHorizontal },
   ]
+  const ALIAS = { scanner: 'numeriser' }
 
   let connecte = $state(null) // null : on ne sait pas encore
-  let session = $state({ version: '', lecture_seule: false, origine_lecture_seule: '', libelle: '', album_non_datees: '' })
+  let session = $state({ version: '', lecture_seule: false, origine_lecture_seule: '', libelle: '', album_non_datees: '', modules: [] })
+  const actifs = $derived(new Set((session.modules ?? []).map((m) => m.id)))
+  const onglets = $derived(TOUS.filter((o) => !o.module || [o.module].flat().some((m) => actifs.has(m))))
   let page = $state(lirePage())
   let file = $state({ surIphone: 0, connexion: false })
   abonner((e) => { file = e; if (e.connexion && connecte) connecte = false })
 
   function lirePage() {
-    const p = location.hash.replace('#/', '').split('?')[0]   // « #/a-traiter?tuile=… » (contrat 4)
-    return onglets.some((o) => o.page === p) ? p : 'scanner'
+    const brut = location.hash.replace('#/', '').split('?')[0]   // « #/a-traiter?tuile=… » (contrat 4)
+    const p = ALIAS[brut] ?? brut
+    return TOUS.some((o) => o.page === p) ? p : 'a-traiter'
   }
 
   async function verifier() {
@@ -63,7 +74,10 @@
       class="fixed inset-x-0 bottom-0 z-20 flex items-center justify-around gap-1 border-t bg-card/95 px-2 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] backdrop-blur-md
              md:inset-y-0 md:left-0 md:right-auto md:justify-start md:w-52 md:translate-x-0 md:flex-col md:items-stretch md:gap-1 md:rounded-none md:border-0 md:border-r md:bg-transparent md:p-4 md:shadow-none md:backdrop-blur-none"
     >
-      <span class="mb-4 hidden px-2 text-xl font-light tracking-tight md:block">Chambre noire</span>
+      <span class="mb-4 hidden px-2 md:block">
+        <span class="block text-xl font-light tracking-tight">Chambre noire</span>
+        <span class="block text-xs text-muted-foreground">annexe d’Immich</span>
+      </span>
       {#each onglets as o}
         {@const Icone = o.icone}
         <a
@@ -93,14 +107,14 @@
       {/if}
       {#key page}
         <div in:fly={{ y: 6, duration: 180 }}>
-          {#if page === 'a-traiter'}
-            <ATraiter ondeconnecte={() => (connecte = false)} {session} />
+          {#if page === 'numeriser'}
+            <Scanner />
           {:else if page === 'connexion'}
             <Services etiquette="Chambre noire" lectureSeule={session.lecture_seule} ondeconnecte={() => (connecte = false)} />
           {:else if page === 'reglages'}
             <Reglages {session} {deconnecter} relire={verifier} />
           {:else}
-            <Scanner />
+            <ATraiter ondeconnecte={() => (connecte = false)} {session} />
           {/if}
         </div>
       {/key}

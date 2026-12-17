@@ -16,7 +16,7 @@ def test_ouvrir_a_traiter_sur_une_tuile(adresse):  # noqa: F811
         page.goto(adresse + "/?essai")
         page.fill("#mot-de-passe", "demonstration-12")
         page.click("text=Se connecter")
-        page.wait_for_selector("h1:has-text('Scanner')")
+        page.wait_for_selector("h1:has-text('À traiter')"); page.click("nav a[aria-label='Numériser']"); page.wait_for_selector("h1:has-text('Numériser')")
         _jpeg(page)
         page.wait_for_function("window.__fileEnvoi.etat.surIphone === 0")
         page.goto(adresse + "/?essai#/a-traiter?tuile=a-dater")

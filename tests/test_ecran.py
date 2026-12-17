@@ -41,7 +41,7 @@ def test_parcours(adresse, taille):
         page.goto(adresse)
         page.fill("#mot-de-passe", "demonstration-12")
         page.click("text=Se connecter")
-        page.wait_for_selector("h1:has-text('Scanner')")
+        page.wait_for_selector("h1:has-text('À traiter')"); page.click("nav a[aria-label='Numériser']"); page.wait_for_selector("h1:has-text('Numériser')")
         page.goto(adresse + "/#/connexion")
         page.wait_for_selector("h1:has-text('Connexion')")
         # 0.9.0 : écran commun (3 services : fiches dépliées) ; Vérifier sur Immich, permissions dans le guide
@@ -94,7 +94,7 @@ def test_file_d_envoi_ne_perd_rien(adresse):
         page.goto(adresse + "/?essai")
         page.fill("#mot-de-passe", "demonstration-12")
         page.click("text=Se connecter")
-        page.wait_for_selector("h1:has-text('Scanner')")
+        page.wait_for_selector("h1:has-text('À traiter')"); page.click("nav a[aria-label='Numériser']"); page.wait_for_selector("h1:has-text('Numériser')")
         sante = lambda: page.evaluate("fetch('/health').then(r => r.json()).then(j => j.en_attente)")
         depart = sante()
 

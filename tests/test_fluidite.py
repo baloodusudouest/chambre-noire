@@ -33,7 +33,7 @@ def _page(p, adresse, suffixe="", avant=""):
     page.goto(adresse + "/?essai" + suffixe)
     page.fill("#mot-de-passe", "demonstration-12")
     page.click("text=Se connecter")
-    page.wait_for_selector("h1:has-text('Scanner')")
+    page.wait_for_selector("h1:has-text('À traiter')"); page.click("nav a[aria-label='Numériser']"); page.wait_for_selector("h1:has-text('Numériser')")
     page.evaluate("Object.assign(window.__reglagesCamera, {minPx: 1000, minPxPage: 400})")
     return b, page, erreurs
 
@@ -98,7 +98,7 @@ def test_reprise_d_une_file_version_1(adresse):
         page.reload()
         page.fill("#mot-de-passe", "demonstration-12")
         page.click("text=Se connecter")
-        page.wait_for_selector("h1:has-text('Scanner')")
+        page.wait_for_selector("h1:has-text('À traiter')"); page.click("nav a[aria-label='Numériser']"); page.wait_for_selector("h1:has-text('Numériser')")
         page.evaluate("window.__fileEnvoi.reprendre()")
         page.wait_for_function("window.__fileEnvoi.etat.surIphone === 0", timeout=20000)
         recue = page.evaluate("fetch('/api/sections').then(r => r.json()).then(j => j.sections.some(s => s.id === 'ancienne-section-v1-0001'))")

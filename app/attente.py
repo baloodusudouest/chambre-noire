@@ -90,6 +90,7 @@ class Attente:
             ("section", "annee", "INTEGER"), ("section", "mois", "INTEGER"), ("section", "non_datee", "INTEGER"),
             ("section", "album", "TEXT"), ("section", "tag", "TEXT"), ("section", "etapes", "TEXT"),
             ("section", "progression", "TEXT"), ("section", "erreur", "TEXT"),
+            ("journal", "module", "TEXT NOT NULL DEFAULT 'numeriser'"),   # 1.0.0 : journal commun aux modules
             # 0.7.6 (M33) : date de l'envoi dans Immich, et date où ses fichiers ont été effacés de la zone d'attente
             ("prise", "envoyee_le", "TEXT"), ("prise", "purgee_le", "TEXT"),
             # 0.10.0 : recadrage à la revue (numéro du rendu, pour les adresses d'image ; taille reçue de l'iPhone)
@@ -326,11 +327,12 @@ class Attente:
             self._db.commit()
 
     # ------------------------------------------------------------------ journal des écritures
-    def noter(self, sid: str, action: str, details: dict) -> int:
+    def noter(self, sid: str, action: str, details: dict, module: str = "numeriser") -> int:
+        """1.0.0 : un seul journal des écritures pour tous les modules (colonne `module`)."""
         quand = datetime.now().astimezone().isoformat(timespec="seconds")
         with self._verrou:
-            c = self._db.execute("INSERT INTO journal(quand, section_id, action, details) VALUES (?,?,?,?)",
-                                 (quand, sid, action, json.dumps(details, ensure_ascii=False)))
+            c = self._db.execute("INSERT INTO journal(quand, section_id, action, details, module) VALUES (?,?,?,?,?)",
+                                 (quand, sid, action, json.dumps(details, ensure_ascii=False), module))
             self._db.commit()
             return c.lastrowid
 

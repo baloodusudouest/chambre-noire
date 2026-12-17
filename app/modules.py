@@ -1,0 +1,38 @@
+"""Chambre noire 1.0.0 (fusion du 17/12/2026) : les modules de l'appli.
+
+Une seule appli annexe d'Immich pour traiter les photos : Numériser (ancienne Chambre noire), Dater › Scans
+(ancien Millésime), Dater › Pellicule (ancienne Éphéméride), Migrer (ancienne Transhumance). Chaque module arrive
+par tranche (dossier « Chambre noire — dossier 1-0-0 » du coffre) : tant qu'il n'est pas construit, il n'est pas
+« actif » et son entrée n'apparaît pas dans le rail. Ouverture module par module, chaque module d'abord en lecture
+seule (porte 2 du 17/12/2026).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Module:
+    id: str            # identifiant stable (journal, adresses)
+    nom: str           # nom affiché
+    page: str          # page de l'écran (« #/<page> »)
+    etape: str         # étape du chemin des photos, dans À traiter
+    actif: bool        # construit et branché dans cette version
+
+
+# Ordre = chemin d'une photo, du tirage papier ou de la Pellicule jusqu'au stockage d'Immich.
+MODULES: tuple[Module, ...] = (
+    Module("numeriser", "Numériser", "numeriser", "1 · Numériser", True),
+    Module("dater_pellicule", "Dater › Pellicule", "dater", "2a · Dater la Pellicule", False),   # tranche 3
+    Module("dater_scans", "Dater › Scans", "dater", "2b · Dater les scans", False),            # tranche 2
+    Module("migrer", "Migrer", "migrer", "3 · Migrer", False),                                  # tranche 4
+)
+
+
+def actifs() -> list[Module]:
+    return [m for m in MODULES if m.actif]
+
+
+def pour_session() -> list[dict]:
+    """Ce que l'écran reçoit dans /api/session : les modules actifs, dans l'ordre du chemin."""
+    return [{"id": m.id, "nom": m.nom, "page": m.page, "etape": m.etape} for m in actifs()]

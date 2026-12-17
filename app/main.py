@@ -32,7 +32,7 @@ import time
 from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 
-from . import __version__, maison
+from . import __version__, maison, modules
 from .attente import TAILLE_MAX, Attente, ErreurEspace, ErreurPrise
 from .auth import COMMUN, DUREE, Sessions, en_https
 from .config import APPLI, Config, charger
@@ -248,7 +248,8 @@ def session(request: Request):
     s = ETAT["sessions"]
     connecte = s.connecte(request.cookies)
     sortie = {"connecte": connecte, "version": __version__, "lecture_seule": ETAT["cfg"].lecture_seule,
-              "origine_lecture_seule": _origine_lecture_seule()}
+              "origine_lecture_seule": _origine_lecture_seule(),
+              "modules": modules.pour_session()}   # 1.0.0 : modules actifs (rail, chemin des photos)
     if connecte:   # le libellé (nom d'album et de tag) n'est donné qu'une fois connecté
         libelle, nd = noms_actuels()
         sortie.update(libelle=libelle, album_non_datees=nd)

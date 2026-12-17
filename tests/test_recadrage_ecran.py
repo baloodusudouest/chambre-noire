@@ -27,7 +27,7 @@ def test_recadrer_une_prise(adresse):
         page.goto(adresse + "/?essai")
         page.fill("#mot-de-passe", "demonstration-12")
         page.click("text=Se connecter")
-        page.wait_for_selector("h1:has-text('Scanner')")
+        page.wait_for_selector("h1:has-text('À traiter')"); page.click("nav a[aria-label='Numériser']"); page.wait_for_selector("h1:has-text('Numériser')")
         page.evaluate("Object.assign(window.__reglagesCamera, {minPx: 1000})")
         page.click("text=1 photo")
         page.wait_for_function("document.querySelector('[aria-live=polite]')?.textContent.includes('1 sur le NAS')", timeout=90000)

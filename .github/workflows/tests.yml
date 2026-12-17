@@ -2,7 +2,7 @@
 name: Tests
 on:
   push:
-    branches-ignore: [main]   # sur main, docker.yml appelle ces tests avant de publier
+    branches-ignore: [main, fusion]   # sur main et fusion, docker.yml appelle ces tests avant de publier
   pull_request:
   workflow_call:
 permissions:

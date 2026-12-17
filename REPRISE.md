@@ -2,6 +2,8 @@
 
 À lire en premier ; mis à jour dans le même commit que le code.
 
+> **1.0.0-dev.1 (17 décembre 2026, branche `fusion`)** : fusion de Chambre noire, Millésime, Éphéméride et Transhumance décidée le 17/12/2026 (coffre : « Chambre noire — dossier 1-0-0 » et « Chambre noire — conseil 1-0-0 », dont les corrections de la porte 2 priment). **Tranche 1 faite** : `app/modules.py` (registre ; seul Numériser actif), `session.modules`, rail de la maquette (À traiter à l'ouverture, Numériser, Dater/Migrer cachés tant que leur module n'est pas actif), chemin des photos en tête d'À traiter, colonne `journal.module`, image `:next` sur la branche (`docker.yml`). **Tranches suivantes** : 2 Dater › Scans (code de Millésime 2.18.1, client PC sans port, import de son état), 3 Dater › Pellicule (Éphéméride copiée à l'identique, état JSON gardé, sans Annuler sur les dates de fichiers), 4 Migrer (Transhumance, seconde clé Immich, verrou par dossier commun), puis essai à blanc (`:next`, lecture seule, `Photos` en `:ro`) et ouverture module par module. **Ne pas fusionner `fusion` dans `main` avant l'essai à blanc.** Jamais essayé sur la vraie installation.
+>
 > **0.12.0 (13 décembre 2026)** : contrat 4, « À traiter » lu par l'Anneau (`GET /api/maison/a-traiter` : « Sections à dater », « Envois incomplets » ; ids `a-dater`, `envoi-incomplet` dans l'écran ; `maison.py` 0.12.0). Jamais essayé sur la vraie installation.
 
 > **0.11.2 (12 décembre 2026)** : garde du socle 0.12.5, une adresse `/api`, `/ha`, `/externe` inconnue répond 404 (audit « 20 signes »). Jamais essayé sur la vraie installation.

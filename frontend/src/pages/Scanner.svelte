@@ -170,7 +170,7 @@
 
 <header class="mb-5">
   <p class="etiquette">Chambre noire</p>
-  <h1 class="titre">Scanner</h1>
+  <h1 class="titre">Numériser</h1>
 </header>
 
 {#if !caméraPossible}
