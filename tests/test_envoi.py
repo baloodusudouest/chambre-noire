@@ -58,7 +58,6 @@ def test_envoi_complet(tmp_path):
     assert ex[0x9003] == "1987:05:01 20:30:00" and ex[0x9011] == "+02:00"
     assert b"Num\xc3\xa9risation Essai|1987-05" in a1["contenu"]
     assert a1["champs"]["fileCreatedAt"] == "1987-05-01T20:30:00.000+02:00"
-    assert a1["champs"]["deviceAssetId"] == "chambre-noire-prise-0000"
     assert a1["description"] == "1987-05 Numérisation Essai"
     # rotation d'un quart de tour écrite dans les pixels (60×40 → 40×60)
     assert exif(faux.assets["asset-2"]["contenu"])[1] == (40, 60)

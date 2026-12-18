@@ -17,6 +17,8 @@ from pathlib import Path
 
 import httpx
 
+from tests import recherche_immich
+
 CLE = "cle-essai"
 RACINE = "/externe"
 
@@ -25,6 +27,7 @@ class FauxImmich:
     def __init__(self, dossier: Path):
         self.dossier = dossier
         self.photos: dict[str, dict] = {}      # id → photo
+        self.recherches: list[dict] = []       # corps reçus par /search/metadata
         self.visages: dict[str, list[dict]] = {}
         self.albums: dict[str, dict] = {}
         self.tags: dict[str, set] = {}
@@ -89,10 +92,14 @@ class FauxImmich:
                                              {"name": "ocr", "statistics": {"waiting": 99, "active": 1}}])
         if chemin == "/search/metadata":
             corps = self._json(r)
-            tous = [p for p in self.photos.values() if p.get("libraryId") == corps.get("libraryId")]
-            page, taille = corps.get("page", 1), 2          # pages de 2 : la pagination est exercée
-            morceau = tous[(page - 1) * taille: page * taille]
-            return httpx.Response(200, json={"assets": {"items": morceau, "nextPage": str(page + 1) if page * taille < len(tous) else None}})
+            self.recherches.append(corps)
+            try:
+                recherche_immich.valider(corps)
+            except recherche_immich.Refus as exc:           # 400 comme le vrai Immich
+                return httpx.Response(400, json={"message": str(exc)})
+            tous = recherche_immich.ids_filtres(corps.get("filter"), list(self.photos.values()))
+            # pages de 2 : la pagination par curseur est exercée
+            return httpx.Response(200, json=recherche_immich.page(corps, tous, taille_max=2))
         if chemin == "/faces" and m == "GET":
             return httpx.Response(200, json=[{k: v for k, v in f.items() if not k.startswith("_")} for f in self.visages.get(r.url.params["id"], [])])
         if chemin == "/faces" and m == "POST":

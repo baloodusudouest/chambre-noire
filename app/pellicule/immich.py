@@ -69,11 +69,14 @@ def immich_index(meta=None):
     estime = total is None and bool(meta.get("index_total"))
     total = total or meta.get("index_total") or 0
     E.step_start("index", total=total, total_estime=estime)
-    idx, page, vus = {}, 1, 0
+    idx, curseur, vus = {}, None, 0
     try:
-        while page:
+        while True:
+            corps = {"filter": {"trashedAt": {"eq": None}}, "size": 1000}
+            if curseur:
+                corps["cursor"] = curseur
             r = requests.post(f"{R.IMMICH_URL}/api/search/metadata", headers=immich_headers(),
-                              json={"page": page, "size": 1000}, timeout=120)
+                              json=corps, timeout=120)
             r.raise_for_status()
             assets = r.json().get("assets", {})
             for it in assets.get("items", []):
@@ -81,12 +84,13 @@ def immich_index(meta=None):
                 op = it.get("originalPath", "")
                 if op.startswith(R.IMMICH_ROOT + "/"):
                     idx[op] = (it.get("id"), it.get("localDateTime"))
-            nxt = assets.get("nextPage")
-            page = int(nxt) if nxt else None
+            curseur = assets.get("nextCursor")
             with E.LOCK:
                 if E.STATE["total"] and vus > E.STATE["total"]:
                     E.STATE["total"] = vus
                 E.STATE.update(done=vus, progress=f"{len(idx)} fichiers de la Pellicule reconnus dans Immich")
+            if not curseur:
+                break
         return idx, f"Immich : {len(idx)} fichiers de la photothèque indexés.", vus
     except Exception as exc:
         return idx, f"Immich injoignable ou API refusée ({exc}). Analyse faite sur les fichiers seuls.", vus

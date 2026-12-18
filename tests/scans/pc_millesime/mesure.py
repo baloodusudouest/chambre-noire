@@ -436,14 +436,20 @@ def verifier_stockage() -> dict:
 
 
 def rechercher(filtres: dict, limite: int) -> list:
-    resultats, page = [], 1
+    """Recherche structurée (filter + cursor), valable en Immich 3.4 comme en 4.0 ; hors corbeille, photos seulement."""
+    filtre = {"type": {"eq": "IMAGE"}, "trashedAt": {"eq": None}}
+    for cle, valeur in filtres.items():
+        filtre[cle] = {"all": list(valeur)} if cle == "personIds" else {"any": list(valeur)}
+    resultats, curseur = [], None
     while len(resultats) < limite:
-        corps = {**filtres, "page": page, "size": min(250, limite), "withExif": True, "type": "IMAGE"}
+        corps = {"filter": filtre, "size": min(250, limite), "withExif": True}
+        if curseur:
+            corps["cursor"] = curseur
         bloc = (api("POST", "/search/metadata", json=corps) or {}).get("assets", {})
         resultats += bloc.get("items", [])
-        if not bloc.get("nextPage"):
+        curseur = bloc.get("nextCursor")
+        if not curseur:
             break
-        page = int(bloc["nextPage"])
     return resultats[:limite]
 
 

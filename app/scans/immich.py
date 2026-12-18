@@ -66,14 +66,29 @@ class Immich:
         return self._json("GET", "/tags") or []
 
     def rechercher(self, filtres: dict, limite: int = 50000) -> list[dict]:
-        resultats, page = [], 1
+        """Recherche par la forme structurée d'Immich (filter + cursor), valable en 3.4 comme en 4.0.
+
+        `filtres` garde le vocabulaire des appelants (tagIds, albumIds, personIds) ; il est traduit dans `filter`.
+        Photos hors corbeille seulement, comme avant.
+        """
+        filtre: dict = {"type": {"eq": "IMAGE"}, "trashedAt": {"eq": None}}
+        for cle, valeur in filtres.items():
+            if cle in ("tagIds", "albumIds"):
+                filtre[cle] = {"any": list(valeur)}
+            elif cle == "personIds":
+                filtre[cle] = {"all": list(valeur)}      # intersection, comme l'ancien champ à plat
+            else:
+                raise ValueError(f"Filtre de recherche inconnu : {cle}")
+        resultats, curseur = [], None
         while len(resultats) < limite:
-            corps = {**filtres, "page": page, "size": 250, "withExif": True, "type": "IMAGE"}
+            corps = {"filter": filtre, "size": 250, "withExif": True}
+            if curseur:
+                corps["cursor"] = curseur
             bloc = (self._json("POST", "/search/metadata", json=corps) or {}).get("assets", {})
             resultats += bloc.get("items", [])
-            if not bloc.get("nextPage"):
+            curseur = bloc.get("nextCursor")
+            if not curseur:
                 break
-            page = int(bloc["nextPage"])
         return resultats[:limite]
 
     def asset(self, asset_id: str) -> dict:

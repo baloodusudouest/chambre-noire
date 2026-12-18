@@ -68,7 +68,7 @@ class ImmichEcriture:
 
     def envoyer(self, contenu: bytes, nom: str, appareil_id: str, quand: str) -> tuple[str, bool]:
         r = self._ok(self._c.post("/api/assets", data={
-            "deviceAssetId": appareil_id, "deviceId": "chambre-noire", "fileCreatedAt": quand, "fileModifiedAt": quand,
+            "fileCreatedAt": quand, "fileModifiedAt": quand,
         }, files={"assetData": (nom, contenu, "image/jpeg")}))
         j = r.json()
         if not j.get("id"):

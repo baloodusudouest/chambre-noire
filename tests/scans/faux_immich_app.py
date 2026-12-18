@@ -13,6 +13,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from PIL import Image, ImageDraw
 
+from tests import recherche_immich
+
 CLE = "cle-app"
 
 
@@ -174,19 +176,23 @@ def demarrer():
             if not self.path.startswith("/api/search/"):
                 E["requetes"].append(("POST", self.path, c))      # 1.6.0 : ce que Millésime écrit vraiment
             if self.path == "/api/search/metadata":
-                if "tagIds" in c:
-                    ids = sorted(E["tag_assets"].get(c["tagIds"][0], set()))
-                elif "albumIds" in c:
-                    ids = sorted(E["albums"].get(c["albumIds"][0], {"assets": set()})["assets"])
+                E.setdefault("recherches", []).append(c)
+                try:
+                    recherche_immich.valider(c)
+                except recherche_immich.Refus as exc:          # 400 comme le vrai Immich
+                    return self._json({"message": str(exc)}, 400)
+                f = c.get("filter") or {}
+                if "tagIds" in f:
+                    ids = sorted(E["tag_assets"].get(f["tagIds"]["any"][0], set()))
+                elif "albumIds" in f:
+                    ids = sorted(E["albums"].get(f["albumIds"]["any"][0], {"assets": set()})["assets"])
                 else:
-                    pid = c["personIds"][0]
+                    pid = f["personIds"]["all"][0]
                     ids = sorted(a for a, x in E["assets"].items()
-                                 if any((f["person"] or {}).get("id") == pid for f in x["faces"]))
-                t, p = c["size"], c["page"]
-                tranche = ids[(p - 1) * t: p * t]
-                suivante = str(p + 1) if p * t < len(ids) else None
-                return self._json({"assets": {"items": [self._asset_public(E["assets"][i]) for i in tranche],
-                                              "nextPage": suivante}})
+                                 if any((f2["person"] or {}).get("id") == pid for f2 in x["faces"]))
+                lot = recherche_immich.page(c, ids)
+                lot["assets"]["items"] = [self._asset_public(E["assets"][i]) for i in lot["assets"]["items"]]
+                return self._json(lot)
             m = re.fullmatch(r"/api/people/([^/]+)/merge", self.path)
             if m:
                 if E.get("fusion_refusee"):              # M29 : comme Immich, 200 mais chaque id en échec

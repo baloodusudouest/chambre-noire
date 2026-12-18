@@ -68,13 +68,17 @@ class Immich:
 
     def photos_externes(self, bibliotheque: str):
         """Toutes les photos d'une bibliothèque externe, page par page (visibles, archivées, masquées)."""
-        page = 1
-        while page:
-            r = self._appel("POST", "/search/metadata", "la lecture des photos",
-                            json={"libraryId": bibliotheque, "size": 1000, "page": page, "withExif": True})
+        curseur = None
+        while True:
+            corps = {"filter": {"libraryId": {"eq": bibliotheque}, "trashedAt": {"eq": None}},
+                     "size": 1000, "withExif": True}
+            if curseur:
+                corps["cursor"] = curseur
+            r = self._appel("POST", "/search/metadata", "la lecture des photos", json=corps)
             yield from r["assets"]["items"]
-            suite = r["assets"].get("nextPage")
-            page = int(suite) if suite else 0
+            curseur = r["assets"].get("nextCursor")
+            if not curseur:
+                break
 
     def photo(self, ident: str) -> dict | None:
         try:

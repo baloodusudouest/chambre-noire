@@ -1,6 +1,12 @@
 # Journal des versions
 
 
+## 1.0.2 — 18 décembre 2026 (prêt pour Immich 4)
+- **Prêt pour Immich 4 : recherches par curseur, envois sans identifiant d'appareil ; marche aussi avec Immich 3.4.** Toutes les recherches (`POST /api/search/metadata`) passent à la forme structurée (`filter` + `cursor`, lecture de `nextCursor`), sans aucun champ « à plat » à côté (`page`, `type`, `tagIds`, `personIds`, `albumIds`, `libraryId`) : Immich 4 les déconseille et refuse de les mêler à `filter`. Cette forme existe depuis Immich 3.2 : elle marche donc sur le serveur actuel (3.4.3) comme sur le 4.0.0.
+- Traduction : Dater › Scans (étiquettes `tagIds` et albums `albumIds` : `any` ; personnes `personIds` : `all`, l'intersection d'avant), Migrer (`libraryId` : `eq`, 1000 par page), Dater › Pellicule (index complet). La corbeille est écartée explicitement (`trashedAt` : `eq` nul), comme avant ; les photos seulement (`type` : `eq` IMAGE) pour Dater › Scans, comme avant.
+- **Envoi** : `deviceAssetId` et `deviceId` ne sont plus transmis (Immich 3.4 et 4 les ignorent déjà ; Chambre noire reconnaît ses envois par ce qu'Immich renvoie).
+- Tests : les faux Immich parlent la forme structurée, rendent `nextCursor` et refusent en 400 le mélange avec un champ déconseillé (`tests/recherche_immich.py`) ; `tests/test_recherche_curseur.py` prouve que les trois lectures vont jusqu'à la dernière page par curseur sans champ à plat, et que l'envoi n'a plus d'identifiant d'appareil. **Jamais essayé contre le vrai Immich (3.4.3 ni 4.0.0).** Le client du PC de calcul (image `millesime:calcul`, dépôt de Millésime) a la même recherche à plat : sa copie de test est passée à la forme structurée, l'image du PC reste à reprendre.
+
 ## 1.0.1 — 18 décembre 2026 (Réglages : les journaux en fin)
 - **Réglages** : le journal des écritures et le journal de l'iPhone passent **en fin d'écran**, juste avant la version et la déconnexion (choix de Julien) ; l'écran s'ouvre sur les réglages (noms dans Immich, parties Dater et Migrer, zone d'attente, restauration). Aucun autre changement.
 - Test d'écran : ordre des parties de Réglages (PC et iPhone). Test de reprise de Millésime rendu stable (vu une fois dans la CI : la première appli écrivait encore dans sa base après sa fermeture ; la reprise lit maintenant une copie figée). **Jamais essayé sur la vraie installation.**
