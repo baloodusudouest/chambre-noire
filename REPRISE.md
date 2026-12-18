@@ -2,6 +2,8 @@
 
 À lire en premier ; mis à jour dans le même commit que le code.
 
+> **1.0.1 (18 décembre 2026, `main`)** : Réglages — journaux en fin d'écran (`frontend/src/pages/Reglages.svelte`), test `test_journaux_en_fin_des_reglages`. La 1.0.0 est dans `main` depuis la bascule (étape 4 de la note « Bascule Chambre noire 1-0-0 » du coffre). Jamais essayé sur la vraie installation.
+
 > **1.0.0 (18 décembre 2026)** : version de bascule, préparée sur la branche `fusion` (image `:1.0.0` et `:next`), **pas encore fusionnée dans `main`** : la fusion (et donc `latest`) se fait seulement quand la stack homelab a été mise à jour (montages d'import, Millésime arrêté), sinon Watchtower lancerait la 1.0.0 sans ses imports et les modules partiraient vides. Ordre dans la note « Bascule Chambre noire 1-0-0 » du coffre. Jamais essayé sur la vraie installation en écriture.
 
 > **1.0.0-dev.5 (18 décembre 2026, branche `fusion`)** : corrections de l'**essai à blanc** (stack `essai-chambre-noire` sur le NAS, port 8097, lecture seule ; note du coffre « Essai Chambre noire 1-0-0 — 18 décembre 2026 »). Reprise de Millésime passée ; reprise de Transhumance relue par un tampon (`app/migrer/reprise.py` : base + `-wal` recopiés et relus, copie remise sans `-wal`) ; `cle-session` ignorée par la reprise d'Éphéméride (`app/pellicule/reprise.py`). Pour rejouer une reprise sur l'essai : arrêter le conteneur, effacer dans la copie `migrer/` et `dater-pellicule/` (pas `dater-scans/`, déjà reprise), redémarrer. Jamais essayé sur la vraie installation.

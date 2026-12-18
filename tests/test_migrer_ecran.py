@@ -77,6 +77,16 @@ def test_arbre_et_bilan(page):
     sans_debordement(page)
 
 
+def test_journaux_en_fin_des_reglages(page):
+    """1.0.1 (choix de Julien, 18/12/2026) : les réglages d'abord, les journaux en fin, juste avant la version."""
+    aller(page, "#/reglages")
+    page.get_by_role("region", name="Journal", exact=True).wait_for()
+    noms = page.locator("main section[aria-label]").evaluate_all("l => l.map(s => s.getAttribute('aria-label'))")
+    assert noms[-2:] == ["Journal", "Journal de l’iPhone"], noms
+    assert noms[0] == "Noms dans Immich", noms
+    sans_debordement(page)
+
+
 def test_reglages_couper_puis_rallumer(page):
     if page.viewport_size["width"] < 768:
         aller(page, "#/reglages")
