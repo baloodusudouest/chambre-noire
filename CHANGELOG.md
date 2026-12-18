@@ -3,7 +3,7 @@
 
 ## 1.0.1 — 18 décembre 2026 (Réglages : les journaux en fin)
 - **Réglages** : le journal des écritures et le journal de l'iPhone passent **en fin d'écran**, juste avant la version et la déconnexion (choix de Julien) ; l'écran s'ouvre sur les réglages (noms dans Immich, parties Dater et Migrer, zone d'attente, restauration). Aucun autre changement.
-- Test d'écran : ordre des parties de Réglages (PC et iPhone). **Jamais essayé sur la vraie installation.**
+- Test d'écran : ordre des parties de Réglages (PC et iPhone). Test de reprise de Millésime rendu stable (vu une fois dans la CI : la première appli écrivait encore dans sa base après sa fermeture ; la reprise lit maintenant une copie figée). **Jamais essayé sur la vraie installation.**
 
 ## 1.0.0 — 18 décembre 2026 (fusion : Chambre noire absorbe Millésime, Éphéméride et Transhumance)
 - **Une seule appli annexe d'Immich** pour traiter les photos, en quatre modules sur le chemin d'une photo : **Numériser** (l'ancienne Chambre noire), **Dater › Pellicule** (Éphéméride 3.5.0), **Dater › Scans** (Millésime 2.18.1), **Migrer** (Transhumance 0.10.3, coupable dans Réglages). Détail des tranches : 1.0.0-dev.1 à 1.0.0-dev.5 ci-dessous.

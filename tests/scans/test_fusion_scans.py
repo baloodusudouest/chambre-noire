@@ -72,7 +72,14 @@ def test_reprise_de_la_base_de_millesime(tmp_path, monkeypatch, immich):
         assert c.post(f"/api/dater-scans/scans/{s['asset_id']}/valider",
                       json={"annee": s["annee_proposee"], "marge": s["marge"]}).status_code == 200
         avant_ecran = c.get("/api/dater-scans/accueil").json()["compteurs"]
-    source = ancien / "dater-scans"
+    # 1.0.1 : la première appli peut encore écrire une date de relecture dans sa base juste après sa fermeture (fil de
+    # fond) ; vu une fois dans la CI. La reprise lit donc une copie figée de l'ancien dossier, dont on vérifie qu'elle
+    # n'est jamais modifiée (c'est la propriété testée : la reprise n'écrit pas dans l'ancien dossier).
+    import shutil
+    import time
+    time.sleep(0.5)
+    source = tmp_path / "ancien-fige"
+    shutil.copytree(ancien / "dater-scans", source)
     empreinte = (source / "millesime.db").read_bytes()
     attendu = comptes(source / "millesime.db")
 
