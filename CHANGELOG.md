@@ -1,6 +1,12 @@
 # Journal des versions
 
 
+## 1.0.0 — 18 décembre 2026 (fusion : Chambre noire absorbe Millésime, Éphéméride et Transhumance)
+- **Une seule appli annexe d'Immich** pour traiter les photos, en quatre modules sur le chemin d'une photo : **Numériser** (l'ancienne Chambre noire), **Dater › Pellicule** (Éphéméride 3.5.0), **Dater › Scans** (Millésime 2.18.1), **Migrer** (Transhumance 0.10.3, coupable dans Réglages). Détail des tranches : 1.0.0-dev.1 à 1.0.0-dev.5 ci-dessous.
+- **Reprise au premier démarrage** des trois anciennes applis (dossiers montés en lecture seule, comptes de contrôle, ligne au journal, une seule fois).
+- **Essai à blanc réussi le 18/12/2026** sur le NAS (stack à part, port 8097, lecture seule) : trois reprises passées, nombres d'À traiter identiques à la 0.12.0 et à Millésime, lecture seule tenue, Migrer coupé puis rallumé.
+- Aucun changement de code depuis 1.0.0-dev.5 : seule la version change. **Bascule** : note « Bascule Chambre noire 1-0-0 » du coffre.
+
 ## 1.0.0-dev.5 — 18 décembre 2026 (branche « fusion », corrections de l'essai à blanc)
 - **Essai à blanc du 18/12/2026 sur le NAS** (stack `essai-chambre-noire`, port 8097, lecture seule) : reprise de Millésime réussie (1 802 scans, 3 761 visages, 2 940 lignes de journal) ; deux reprises refusées, corrigées ici.
 - **Reprise de Transhumance** : « base illisible (no such table: photos) ». La base tenait ses tables dans son journal `-wal` ; lue figée (`immutable`) depuis le montage en lecture seule, elle paraissait vide. Désormais, la base et son `-wal` sont recopiés dans un tampon inscriptible et relus normalement (comme pour Millésime) ; la copie gardée est remise sans `-wal` ; la ligne de reprise dit si un journal a été rejoué (`journal_wal`). Un `-wal` resté à côté n'est plus un motif de refus.
